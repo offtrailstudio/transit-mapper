@@ -207,6 +207,14 @@ describe("buildNetwork", () => {
 });
 
 describe("the river", () => {
+  it("is left off where one hop crosses a whole region", () => {
+    const map = kingstonVan();
+    // The same van route, blown up to the size of a continent.
+    const far = { ...map, stops: map.stops.map((s) => ({ ...s, lng: -90 + (s.lng + 73.95) * 60, lat: 40 + (s.lat - 42) * 60 })) };
+    const river: WaterFeatures = { rivers: [{ name: "Long", size: 1, points: [[-88, 48], [-89, 32]] }], areas: [] };
+    expect(computeExportLayout(far, "18x24", "schematic", { water: river }).sheet!.water?.rivers ?? []).toEqual([]);
+  });
+
   const crossings = (data: TransitMapData) => {
     const sheet = sheetOf(data, hudson);
     const [river] = sheet.water!.rivers;

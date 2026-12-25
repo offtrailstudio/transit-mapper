@@ -28,6 +28,9 @@ const RIVER_WIDTH = [0.22, 0.52];
 /** Grid the banks are drawn on. Half a hop fits a river between two stops. */
 const GRID = HOP / 2;
 const HALF_TURN = 4;
+/** Hops longer than this, in metres, cross whole regions: only seas and great lakes still read. */
+const LONG_HOP_METERS = 40_000;
+const EARTH_RADIUS_METERS = 6_371_000;
 /** The longest loop, in grid steps, that counts as a knot in the redrawing. */
 const KNOT = 14;
 
@@ -348,13 +351,15 @@ export function drawWater(network: Network, layout: LatticeLayout, features: Wat
   const place = (n: number): Point => [nodes[n].x, nodes[n].y];
   const paths = edges.map(({ a, b }, e) => hopPoints(layout.positions[a], layout.positions[b], layout.shapes[e]));
   const hopLength = edges.reduce((sum, { a, b }) => sum + Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y), 0) / edges.length;
+  const latitudes = nodes.map(({ y }) => 2 * Math.atan(Math.exp(-y)) - Math.PI / 2);
+  const long = hopLength * EARTH_RADIUS_METERS * Math.cos(latitudes.reduce((sum, lat) => sum + lat, 0) / nodes.length) > LONG_HOP_METERS;
   const obstaclesFor = (crossable: (e: number) => boolean, clearance: number): Obstacles => ({
     clearance,
     segments: paths.flatMap((path, e) => path.slice(1).map((p, i) => ({ a: path[i], b: p, crossable: crossable(e) }))),
   });
 
   const rivers: DiagramWater["rivers"] = [];
-  for (const river of features.rivers) {
+  for (const river of long ? [] : features.rivers) {
     const real = densify(river.points.map(toPlane), hopLength / 6);
     // The stretch of it that's anywhere near the diagram. The frame ends well outside
     // the sheet, so the cut ends are never seen.
@@ -408,7 +413,7 @@ export function drawWater(network: Network, layout: LatticeLayout, features: Wat
     let area = 0;
     for (let i = 1; i < bent.length; i++) area += (bent[i - 1][0] * bent[i][1] - bent[i][0] * bent[i - 1][1]) / 2;
     // Ponds and rocks don't earn a place.
-    if (Math.abs(area) < HOP * HOP * 1.5 * grain * grain) continue;
+    if (Math.abs(area) < HOP * HOP * (long ? 5 : 1.5) * grain * grain) continue;
     // A loop has no ends to route between, so go round it in two halves.
     let middle = 0;
     bent.forEach((p, i) => {
