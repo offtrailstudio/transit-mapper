@@ -1,5 +1,6 @@
 import { offsetPolyline } from "./offsetPolyline";
-import { buildRouteRuns, EdgeRouter, LINE_WIDTH_PX, OFFSET_STEP_PX } from "./lineGeometry";
+import { buildRouteRuns, EdgeRouter, LINE_WIDTH_PX, OFFSET_STEP_PX, refinedRouter } from "./lineGeometry";
+import { RefinedLegsByRoute } from "./refinedLegs";
 import { primaryStopIds } from "./lines";
 import { octilinearPathPlane, project, unproject } from "./octilinear";
 import { computeSchematicPositions } from "./schematicLayout";
@@ -913,7 +914,7 @@ export function computeExportLayout(
   data: TransitMapData,
   sizeId: PrintSizeId,
   mode: LayoutMode = "geographic",
-  options: { measureText?: TextMeasurer; labelFontSizePx?: number } = {}
+  options: { measureText?: TextMeasurer; labelFontSizePx?: number; legs?: RefinedLegsByRoute } = {}
 ): ExportLayout {
   // Injectable so a caller (and the tests) can pin exact metrics; the default
   // asks the real font wherever a canvas exists.
@@ -944,7 +945,7 @@ export function computeExportLayout(
     positions?.get(stop.id) ?? project(stop.lng, stop.lat);
   const routeEdge: EdgeRouter | undefined = schematic
     ? (a, b) => octilinearPathPlane(planeOf(a), planeOf(b))
-    : undefined;
+    : options.legs && refinedRouter(options.legs);
 
   const runs = buildRouteRuns(data, routeEdge);
   const projectedRuns = runs.map((run) => ({

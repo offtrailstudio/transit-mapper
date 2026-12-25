@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUNDLED_NETWORKS } from "./groups";
-import { BUNDLED_ROUTES } from "./index";
+import { BUNDLED_ROUTES } from "./bundled";
 import { resolveRouteMode } from "./groupLines";
 import { ROUTE_TYPES } from "../lineKinds";
 

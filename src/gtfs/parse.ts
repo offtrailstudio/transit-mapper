@@ -1,11 +1,12 @@
 import { parse } from "csv-parse/sync";
 import { unzipSync, strFromU8 } from "fflate";
+import { routeTypeFromGtfs } from "./routeType";
 
 /**
  * The subset of GTFS tables the catalog transform reads. Each is an array of
  * raw string-keyed rows (GTFS is all-strings on the wire); the transform coerces
  * the few numeric fields it needs. Only files we consume are parsed; a feed's
- * calendar/fares/shapes/etc. are ignored.
+ * calendar/fares/etc. are ignored.
  */
 export type GtfsTables = {
   agency: GtfsRow[];
@@ -13,17 +14,25 @@ export type GtfsTables = {
   trips: GtfsRow[];
   stops: GtfsRow[];
   stopTimes: GtfsRow[];
+  /**
+   * Track geometry. Optional in GTFS, and read only for feeds with a route that
+   * keeps to a track: bus routes are drawn from live road routing instead, and
+   * a big bus agency's shapes are by far the largest thing in its feed.
+   */
+  shapes?: GtfsRow[];
 };
 
 export type GtfsRow = Record<string, string>;
 
-const FILES: Record<keyof GtfsTables, string> = {
+const FILES: Record<Exclude<keyof GtfsTables, "shapes">, string> = {
   agency: "agency.txt",
   routes: "routes.txt",
   trips: "trips.txt",
   stops: "stops.txt",
   stopTimes: "stop_times.txt",
 };
+
+const SHAPES_FILE = "shapes.txt";
 
 /** GTFS allows an optional UTF-8 BOM on any file; strip it so the first header parses. */
 function stripBom(text: string): string {
@@ -64,11 +73,17 @@ export function parseGtfsZip(zip: Uint8Array): GtfsTables {
     return parseCsv(strFromU8(bytes));
   };
 
+  const routes = read(FILES.routes);
+  const needsShapes =
+    byBasename.has(SHAPES_FILE) &&
+    routes.some((route) => routeTypeFromGtfs(Number(route.route_type)) !== "bus");
+
   return {
     agency: read(FILES.agency),
-    routes: read(FILES.routes),
+    routes,
     trips: read(FILES.trips),
     stops: read(FILES.stops),
     stopTimes: read(FILES.stopTimes),
+    ...(needsShapes ? { shapes: read(SHAPES_FILE) } : {}),
   };
 }

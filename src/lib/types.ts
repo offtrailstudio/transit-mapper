@@ -17,6 +17,39 @@ export type RouteTypeSettings = {
 };
 
 /**
+ * How literally the map is drawn. `concept` is the sketch: straight schematic
+ * lines. `refined` follows real roads or published tracks. Drawing only: times
+ * are the refined ones either way.
+ */
+export type MapDetail = "concept" | "refined";
+
+export type DepartureDay = "weekday" | "saturday" | "sunday";
+
+/** When a map's road routes set off, which decides the traffic they meet. */
+export type Departure = {
+  day: DepartureDay;
+  /** Local time at the route, "HH:MM". */
+  time: string;
+};
+
+/**
+ * One stop-to-stop hop of a real, published trip (GTFS `shapes.txt` +
+ * `stop_times.txt`), kept with the pattern it was imported on. It names both
+ * stops rather than relying on position, so reordering or removing stops can
+ * never attach a track or a time to the wrong pair.
+ */
+export type PublishedLeg = {
+  fromStopId: string;
+  toStopId: string;
+  /** Moving time: arrival at `toStopId` minus departure from `fromStopId`. */
+  seconds: number;
+  /** Scheduled hold at `toStopId` before the next leg; 0 at the terminus. */
+  dwellSeconds: number;
+  /** Encoded polyline (see `polyline.ts`) of the track between the two. */
+  path: string;
+};
+
+/**
  * One ordered stop sequence a route runs — the GTFS "trip pattern" (a stop_times
  * ordering) concept. A route (GTFS route) owns at least one; more than one models
  * branches, short-turns, or direction variants. Editing targets the first.
@@ -27,6 +60,8 @@ export type StopPattern = {
   name?: string;
   /** Ordered stop IDs — the sequence of stops along this pattern. */
   stopIds: string[];
+  /** The published trip this pattern was imported from. Absent on hand-drawn patterns. */
+  legs?: PublishedLeg[];
 };
 
 /**
@@ -43,6 +78,8 @@ export type Route = {
   routeType?: RouteType;
   /** Minutes between departures. Per-route (the density dial), seeded from the type on adoption. */
   headwayMin?: number;
+  /** Seconds a refined road route holds at each stop for boarding. Absent = `DWELL_SECONDS`. */
+  dwellSec?: number;
   /** When true, the route is temporarily hidden from the live map (and simulation). Absent = visible. */
   hidden?: boolean;
   /** The route's stop sequences (GTFS route ⟶ trip patterns). Always ≥ 1 after `normalizeMapData`. */
@@ -73,6 +110,10 @@ export type TransitMapData = {
   routes: Route[];
   /** Editable speed table shared across the project. `normalizeMapData` guarantees it's present. */
   routeTypes?: Record<RouteType, RouteTypeSettings>;
+  /** Absent = `concept`, which is every map saved before the refined mode existed. */
+  detail?: MapDetail;
+  /** Absent = `DEFAULT_DEPARTURE`. Only read by road routes. */
+  departure?: Departure;
   /** Per-stop print-label overrides, keyed by stop id. Absent until someone edits one. */
   labelOverrides?: Record<string, LabelOverride>;
 };

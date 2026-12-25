@@ -1,5 +1,6 @@
 import { speedForRoute } from "./lineKinds";
 import { primaryStopIds } from "./lines";
+import { RefinedLegs } from "./refinedLegs";
 import { buildRouteSchedule } from "./simulation";
 import { Route, Stop, TransitMapData } from "./types";
 
@@ -30,9 +31,13 @@ export type RouteTimetable = {
  * route's stops resolve (no trip to time). Pixel offsets don't affect timing, so
  * an empty offset list is handed to the schedule builder.
  */
-export function buildRouteTimetable(data: TransitMapData, route: Route): RouteTimetable | null {
+export function buildRouteTimetable(
+  data: TransitMapData,
+  route: Route,
+  legs: RefinedLegs = []
+): RouteTimetable | null {
   const stopsById = new Map<string, Stop>(data.stops.map((s) => [s.id, s]));
-  const schedule = buildRouteSchedule(route, stopsById, speedForRoute(data, route), []);
+  const schedule = buildRouteSchedule(route, stopsById, speedForRoute(data, route), [], legs);
   if (!schedule) {
     return null;
   }

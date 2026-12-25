@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ROUTE_CATALOG_SCHEMA_VERSION, resolveCatalogRoute, validateRouteCatalog } from "./catalog";
-import { BUNDLED_ROUTE_CATALOG, remoteRouteSource } from "./index";
+import { BUNDLED_ROUTE_CATALOG } from "./bundled";
+import { remoteRouteSource } from "./index";
 
 const VALID = {
   schemaVersion: ROUTE_CATALOG_SCHEMA_VERSION,

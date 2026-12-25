@@ -1,12 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    // jsdom for everything: the pure lib/ tests are environment-agnostic, so one
-    // setting keeps component tests from needing a per-file annotation. Package
-    // internals use relative imports, so no path-alias resolution is needed.
-    environment: "jsdom",
-    globals: true,
-    setupFiles: ["./vitest.setup.ts"],
-  },
+  // Node, because the package has to work without a browser. The one module that
+  // uses a canvas when there is one asks for jsdom in its own test file.
+  test: { globals: true },
 });

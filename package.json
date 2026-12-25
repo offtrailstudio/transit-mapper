@@ -1,7 +1,7 @@
 {
   "name": "@offtrailstudio/transit-mapper",
-  "version": "0.5.1",
-  "description": "Embeddable GTFS-aligned schematic transit map editor (React + Mapbox).",
+  "version": "0.7.0",
+  "description": "Transit planning functions: GTFS-shaped maps, real drive times and timetables, feed imports, and schematic SVGs.",
   "license": "MIT",
   "author": "Off-Trail Studio LLC",
   "homepage": "https://github.com/offtrailstudio/transit-mapper#readme",
@@ -14,22 +14,20 @@
   },
   "keywords": [
     "transit",
-    "map",
-    "editor",
-    "mapbox",
     "gtfs",
-    "react",
+    "timetable",
+    "routing",
     "schematic",
     "metro",
-    "subway"
+    "subway",
+    "bus",
+    "mapbox"
   ],
   "publishConfig": {
     "access": "public"
   },
   "type": "module",
-  "sideEffects": [
-    "**/*.css"
-  ],
+  "sideEffects": false,
   "files": [
     "dist"
   ],
@@ -41,23 +39,23 @@
     "./gtfs": {
       "types": "./dist/gtfs.d.ts",
       "import": "./dist/gtfs.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js"
     }
   },
   "scripts": {
     "build": "bunchee",
     "dev": "bunchee --watch",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "bunchee",
     "test": "vitest run",
-    "build:catalog": "tsx scripts/build-catalog.ts"
+    "build:catalog": "tsx scripts/build-catalog.ts",
+    "prepare": "bunchee"
   },
   "peerDependencies": {
     "csv-parse": ">=5",
-    "fflate": ">=0.8",
-    "mapbox-gl": ">=3",
-    "react": ">=19",
-    "react-dom": ">=19",
-    "react-map-gl": ">=8"
+    "fflate": ">=0.8"
   },
   "peerDependenciesMeta": {
     "csv-parse": {
@@ -67,22 +65,8 @@
       "optional": true
     }
   },
-  "dependencies": {
-    "@radix-ui/react-tooltip": "^1.2.16",
-    "clsx": "^2.1.1",
-    "input-otp": "^1.4.2",
-    "lucide-react": "^1.28.0",
-    "radix-ui": "^1.6.7",
-    "tailwind-merge": "^3.6.0"
-  },
   "devDependencies": {
-    "@testing-library/jest-dom": "^7.0.0",
-    "@testing-library/react": "^16.3.2",
-    "@testing-library/user-event": "^14.6.3",
-    "@types/geojson": "^7946.0.16",
     "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
     "bunchee": "^7.0.1",
     "csv-parse": "^7.0.2",
     "fflate": "^0.8.3",

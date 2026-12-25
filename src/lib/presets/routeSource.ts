@@ -20,7 +20,7 @@ export type RouteSummary = {
 };
 
 /**
- * Where the editor gets real routes to add to a map. The single seam the picker
+ * Where an app gets real routes to add to a map. The single seam a route picker
  * is written against, so the *host* decides the data: a bundled/curated catalog
  * ({@link staticRouteSource}), a live Mobility Database proxy, or anything else.
  * Both methods are async and cancelable so a live source can hit the network.
@@ -109,7 +109,7 @@ export function remoteRouteSource(url: string, init?: RequestInit): RouteSource 
  * search/resolve protocol — pair it with `createMobilityDatabaseHandler` from
  * `@offtrailstudio/transit-mapper/gtfs`, which the host mounts (holding the
  * Mobility Database token). This client is dependency-free (just `fetch`), so it
- * stays in the browser bundle; the heavy GTFS parsing runs server-side behind the
+ * stays light in a browser; the heavy GTFS parsing runs server-side behind the
  * endpoint. Lets users search real networks and add any route.
  */
 export function mobilityDatabaseRouteSource(config: {

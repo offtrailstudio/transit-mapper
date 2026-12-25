@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { createTextMeasurer, estimateTextWidth, EXPORT_FONT_STACK } from "./textMeasure";
 

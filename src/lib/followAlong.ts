@@ -62,15 +62,13 @@ export function buildFollowTimeline(
   /** Simulated seconds to hold at each stop — from `followDwellSeconds(multiplier)`. */
   dwellSeconds: number = FOLLOW_DWELL_REAL_SECONDS
 ): FollowTimeline | null {
-  const { stopIds, stopMeters, speedMps } = schedule;
+  const { stopIds, hopSeconds } = schedule;
   if (stopIds.length < 2) return null;
 
   const arrivals = [0];
   const departures = [dwellSeconds];
   for (let i = 1; i < stopIds.length; i++) {
-    const gap = Math.abs(stopMeters[i] - stopMeters[i - 1]);
-    const cruise = speedMps > 0 ? gap / speedMps : 0;
-    arrivals.push(departures[i - 1] + cruise);
+    arrivals.push(departures[i - 1] + hopSeconds[i - 1]);
     departures.push(arrivals[i] + dwellSeconds);
   }
 

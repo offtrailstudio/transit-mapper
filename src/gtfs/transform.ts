@@ -1,6 +1,7 @@
-import type { RouteNetwork, CatalogPattern, CatalogRoute, CatalogStop } from "../lib/presets";
+import type { RouteNetwork, CatalogLeg, CatalogPattern, CatalogRoute, CatalogStop } from "../lib/presets";
 import type { RouteType } from "../lib/types";
 import type { GtfsRow, GtfsTables } from "./parse";
+import { gtfsSeconds, legsFromTrip, shapePaths, type TimedStop } from "./publishedLegs";
 import { routeTypeFromGtfs } from "./routeType";
 
 /** A catalog fragment for one feed — combined with others by the assembler. */
@@ -97,11 +98,11 @@ export function transformGtfs(tables: GtfsTables, options: TransformOptions = {}
     }
   }
 
-  // trip_id → ordered stop_ids (by stop_sequence).
-  const stopTimesByTrip = new Map<string, { seq: number; stopId: string }[]>();
+  // trip_id → its stops in order (by stop_sequence), with their raw times.
+  const stopTimesByTrip = new Map<string, { seq: number; stopId: string; row: GtfsRow }[]>();
   for (const st of tables.stopTimes) {
     const bucket = stopTimesByTrip.get(st.trip_id) ?? [];
-    bucket.push({ seq: toNumber(st.stop_sequence), stopId: st.stop_id });
+    bucket.push({ seq: toNumber(st.stop_sequence), stopId: st.stop_id, row: st });
     stopTimesByTrip.set(st.trip_id, bucket);
   }
   const seqByTrip = new Map<string, string[]>();
@@ -116,6 +117,7 @@ export function transformGtfs(tables: GtfsTables, options: TransformOptions = {}
   // route_id → trip_ids, and trip_id → headsign.
   const tripsByRoute = new Map<string, string[]>();
   const headsignByTrip = new Map<string, string>();
+  const shapeByTrip = new Map<string, string>();
   for (const trip of tables.trips) {
     const bucket = tripsByRoute.get(trip.route_id) ?? [];
     bucket.push(trip.trip_id);
@@ -123,6 +125,51 @@ export function transformGtfs(tables: GtfsTables, options: TransformOptions = {}
     if (trip.trip_headsign) {
       headsignByTrip.set(trip.trip_id, trip.trip_headsign);
     }
+    if (trip.shape_id) {
+      shapeByTrip.set(trip.trip_id, trip.shape_id);
+    }
+  }
+
+  const shapes = shapePaths(tables.shapes ?? []);
+
+  const timedStops = (tripId: string): TimedStop[] =>
+    (stopTimesByTrip.get(tripId) ?? [])
+      .filter((t) => rawStops.has(t.stopId))
+      .map(({ stopId, row }) => {
+        const arrival = gtfsSeconds(row.arrival_time);
+        const departure = gtfsSeconds(row.departure_time);
+        // Either may be left blank when they're equal.
+        return {
+          stopId,
+          arrival: Number.isNaN(arrival) ? departure : arrival,
+          departure: Number.isNaN(departure) ? arrival : departure,
+        };
+      });
+
+  /**
+   * The pattern's typical trip as legs: of the trips that make exactly these
+   * stops in this order, the one whose end-to-end time is the median. A real
+   * trip, not an average of many, so its times add up to one a rider can catch.
+   */
+  function patternLegs(tripIds: string[], stopIds: string[]): CatalogLeg[] | undefined {
+    const key = stopIds.join(">");
+    const timed = tripIds
+      .filter((id) => seqByTrip.get(id)?.join(">") === key)
+      .map((id) => {
+        const stops = timedStops(id);
+        return { id, stops, duration: stops[stops.length - 1].arrival - stops[0].departure };
+      })
+      .filter((trip) => trip.duration > 0)
+      .sort((a, b) => a.duration - b.duration);
+    const typical = timed[Math.floor((timed.length - 1) / 2)];
+    if (!typical) {
+      return undefined;
+    }
+    const positions = typical.stops.map(({ stopId }): [number, number] => {
+      const stop = rawStops.get(stopId)!;
+      return [stop.lng, stop.lat];
+    });
+    return legsFromTrip(typical.stops, positions, shapes.get(shapeByTrip.get(typical.id) ?? ""));
   }
 
   // Agencies → potential groups (kept only if a surviving route references them).
@@ -144,8 +191,9 @@ export function transformGtfs(tables: GtfsTables, options: TransformOptions = {}
       continue; // A mode the editor has no home for — drop the route.
     }
 
+    const tripIds = tripsByRoute.get(route.route_id) ?? [];
     const sequences = distinctSequences(
-      tripsByRoute.get(route.route_id) ?? [],
+      tripIds,
       seqByTrip,
       headsignByTrip
     ).slice(0, maxPatternsPerRoute);
@@ -157,10 +205,14 @@ export function transformGtfs(tables: GtfsTables, options: TransformOptions = {}
       for (const stopId of sequence.stopIds) {
         usedStopIds.add(stopId);
       }
+      // Only the primary pattern is ever added to a map, and a bus follows live
+      // road routing rather than its timetable, so nothing else needs legs.
+      const legs = index === 0 && routeType !== "bus" ? patternLegs(tripIds, sequence.stopIds) : undefined;
       return {
         id: nsid(`${route.route_id}:p${index}`),
         ...(sequence.headsign ? { name: sequence.headsign } : {}),
         stopIds: sequence.stopIds.map(nsid),
+        ...(legs ? { legs } : {}),
       };
     });
 

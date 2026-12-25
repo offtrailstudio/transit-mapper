@@ -1,13 +1,13 @@
 # @offtrailstudio/transit-mapper
 
-An embeddable, GTFS-aligned schematic transit-map editor for React — place
-stations on a Mapbox map, group them into colored lines, reorder stops, run a
-live vehicle simulation, and export print-ready geographic or Vignelli-style
-schematic diagrams.
+Plan transit without a map on screen. Give it stops and routes; get back real
+drive times, published timetables, vehicle positions and schematic drawings. It's
+plain TypeScript with no UI, so the same functions work in a browser, on a server,
+or behind an AI tool.
 
-This is the editor that powers [transitleague.com](https://www.transitleague.com).
-It's storage-agnostic: the host app supplies the Mapbox token, persistence, and
-any cloud/sharing/routing around it.
+[transitleague.com](https://www.transitleague.com) is built on it. Up to 0.6 this
+package was that site's whole React editor; since 0.7 the editor lives in the site
+and the package is the planning underneath.
 
 ## Install
 
@@ -15,93 +15,69 @@ any cloud/sharing/routing around it.
 npm install @offtrailstudio/transit-mapper
 ```
 
-Peer dependencies (bring your own):
+Road times and place search use Mapbox, so those two need a
+[Mapbox access token](https://account.mapbox.com/access-tokens/). Nothing else does.
 
-```bash
-npm install react react-dom mapbox-gl react-map-gl
+## Time a bus route
+
+```ts
+import { buildRouteTimetable, normalizeMapData, refineMap } from "@offtrailstudio/transit-mapper";
+
+const map = normalizeMapData({
+  version: 3,
+  title: "Village shuttle",
+  departure: { day: "weekday", time: "10:00" },
+  stops: [
+    { id: "a", name: "Village hall", lng: -73.911, lat: 42.058 },
+    { id: "b", name: "Library", lng: -73.876, lat: 41.996 },
+    { id: "c", name: "Station", lng: -73.951, lat: 41.921 },
+  ],
+  routes: [
+    {
+      id: "shuttle",
+      name: "Shuttle",
+      routeColor: "#2f855a",
+      routeType: "bus",
+      headwayMin: 60,
+      dwellSec: 60,
+      patterns: [{ id: "p", stopIds: ["a", "b", "c"] }],
+    },
+  ],
+});
+
+const { legs, statuses } = await refineMap(map, { token: process.env.MAPBOX_TOKEN! });
+const timetable = buildRouteTimetable(map, map.routes[0], legs.get("shuttle"));
+// timetable.tripSeconds, timetable.stops[i].arrivalSec
 ```
 
-You also need a [Mapbox access token](https://account.mapbox.com/access-tokens/).
+`statuses` says where each route's times came from: a road estimate (with any stop
+that's far from a road), a published timetable, or a plain average speed when
+neither was available. Check it before you show a number as real.
 
-## Usage
+**What the times mean.** Buses and vans get a car's drive time in typical traffic
+at the map's departure time, plus `dwellSec` at each stop on the way. Every other
+type uses the published timetable and track it was imported with.
 
-The editor renders inside your app. Wrap it in `EditorConfigProvider` (the
-Mapbox token) and `MapDataProvider` (document state), then mount `AppShell` with
-`MapEditor` as its child. `AppShell` takes a host-composed `rail` (toolbar) so
-your app decides which tools/actions appear; pass `null` for none, or compose
-one from the exported primitives.
+**Mapbox use.** One Directions request per visible bus route (more past 25 stops).
+Keep the results in memory rather than storing them, and check Mapbox's terms
+before you draw road paths anywhere but on a Mapbox map. `timesOnly(legs)` drops
+the paths and keeps the times.
 
-```tsx
-"use client";
+## Draw it
 
-import {
-  EditorConfigProvider,
-  MapDataProvider,
-  AppShell,
-  MapEditor,
-} from "@offtrailstudio/transit-mapper";
+```ts
+import { buildExportSvg, computeExportLayout } from "@offtrailstudio/transit-mapper";
 
-export function Editor() {
-  return (
-    <EditorConfigProvider config={{ mapboxToken: process.env.NEXT_PUBLIC_MAPBOX_TOKEN }}>
-      <MapDataProvider>
-        <AppShell rail={null}>
-          <MapEditor />
-        </AppShell>
-      </MapDataProvider>
-    </EditorConfigProvider>
-  );
-}
+const svg = buildExportSvg(computeExportLayout(map, "18x24", "schematic"));
 ```
 
-By default `MapDataProvider` is **ephemeral** (in-memory, no persistence). To
-persist, inject your own storage:
+`buildCardSvg` gives the same map cropped to its stops and names, for a card or a chat.
+`"schematic"` straightens the map; `"geographic"` keeps stops in place, with
+straight lines unless you pass `legs`.
 
-```tsx
-<MapDataProvider
-  loadInitial={loadProjects}   // () => ProjectsFile   (localStorage helpers are exported)
-  persist={saveProjects}       // (file) => void
-  useSync={useYourCloudSync}   // optional cloud sync hook
->
-```
+## Add real routes
 
-`loadProjects` / `saveProjects` (localStorage) and the cloud-reconciliation
-helpers are exported if you want them.
-
-### Composing a toolbar
-
-The rail is yours to compose from editor-intrinsic primitives plus your own
-buttons:
-
-```tsx
-import {
-  RailShell, RailDivider, UndoButton, RedoButton, ExportButton,
-} from "@offtrailstudio/transit-mapper";
-
-function Rail() {
-  return (
-    <RailShell>
-      <UndoButton />
-      <RedoButton />
-      <RailDivider />
-      <ExportButton />
-    </RailShell>
-  );
-}
-```
-
-The rail has no simulation button: the simulation is always mounted, paused on
-the network view, and owns its own chrome over the map — a view menu (network /
-follow / timetable) in the top-left and the playback bar along the bottom.
-Pressing play is what takes the map over; paused on the network view, it's a
-plain editor.
-
-### Adding real routes
-
-The **Add a route** picker is search-first: the user types a network or route
-name, sees matching real routes, and clicks one onto the map. It's driven by a
-single pluggable **`RouteSource`** you pass to `MapDataProvider` — so the same UI
-works over a fixed catalog or a live, searchable data source.
+A `RouteSource` searches real networks and returns a route with its stops:
 
 ```ts
 type RouteSource = {
@@ -110,30 +86,13 @@ type RouteSource = {
 };
 ```
 
-**1. Zero config.** Omit `routeSource` and the editor searches a small bundled
-catalog — a good demo, but "just a few routes".
-
-**2. Your own catalog.** Wrap a catalog (or a hosted JSON URL) in a static source:
-
-```tsx
-import { staticRouteSource, remoteRouteSource } from "@offtrailstudio/transit-mapper";
-
-<MapDataProvider routeSource={staticRouteSource(myCatalog)}>…</MapDataProvider>
-// or fetch + validate + cache a hosted catalog JSON:
-<MapDataProvider routeSource={remoteRouteSource("/routes.v2.json")}>…</MapDataProvider>
-```
-
-**3. Live Mobility Database — any real route.** To let users search *all* of the
-[Mobility Database](https://mobilitydatabase.org), pair a client source with a
-server handler you mount. Like the Mapbox token, **your app holds the Mobility
-Database token**; the package provides the handler. Parsing runs server-side, so
-the browser only sees small JSON (no multi-MB feeds, no CORS).
-
-```tsx
-// Client:
-import { mobilityDatabaseRouteSource } from "@offtrailstudio/transit-mapper";
-<MapDataProvider routeSource={mobilityDatabaseRouteSource({ endpoint: "/api/routes" })}>…</MapDataProvider>
-```
+- **The routes in the box:** `DEFAULT_ROUTE_SOURCE` from
+  `@offtrailstudio/transit-mapper/catalog`, 64 routes on 4 networks.
+- **Your own catalog:** `staticRouteSource(catalog)`, or
+  `remoteRouteSource("/routes.v2.json")` for a hosted one.
+- **Any network on the [Mobility Database](https://mobilitydatabase.org):**
+  `mobilityDatabaseRouteSource({ endpoint: "/api/routes" })`, answered by a handler
+  you mount:
 
 ```ts
 // Server — e.g. a Next.js route handler at app/api/routes/route.ts. It holds the
@@ -149,37 +108,10 @@ Bun, Deno, or Cloudflare Workers. Mobility Database search is agency-level, so a
 query matches a *network* (e.g. "Amtrak", "BART") and returns its routes; parsed
 feeds are cached per process (put a CDN in front for shared caching).
 
-**Restrict the offered networks** by id (works for any source that populates
-`networkId`):
+**Build a static catalog from live GTFS** with `assembleCatalog({ refreshToken })`
+from `/gtfs`, and serve the JSON to `remoteRouteSource`. `npm run build:catalog`
+wraps this for the bundled routes.
 
-```tsx
-<EditorConfigProvider config={{ mapboxToken, routeNetworks: ["amtrak"] }}>
-```
+## License
 
-**Build a static catalog from live GTFS** (server/build-time) with
-`assembleCatalog({ refreshToken })` from the `/gtfs` subpath — write the result
-to a JSON file and serve it via `remoteRouteSource`. The repo's own
-`npm run build:catalog` wraps this for the bundled fallback + CI validation.
-
-`staticRouteSource`, `remoteRouteSource`, `mobilityDatabaseRouteSource`,
-`BUNDLED_ROUTE_CATALOG`, `validateRouteCatalog`, `resolveCatalogRoute`, and
-`ROUTE_TYPES` are all exported if you want to build your own source or catalog.
-
-## Tailwind
-
-The editor's UI is styled with Tailwind utility classes compiled by **your**
-app's Tailwind. Because Tailwind skips `node_modules`, point it at this package
-so those classes are generated (Tailwind v4):
-
-```css
-@import "tailwindcss";
-@source "../node_modules/@offtrailstudio/transit-mapper/dist";
-```
-
-## Notes
-
-- **Next.js App Router:** all interactive components ship with `"use client"`
-  preserved, so they work as client components out of the box.
-- **No accounts/cloud built in.** Sharing, auth, and multi-user are the host's
-  concern — the editor just emits state you persist however you like.
-- **License:** MIT.
+MIT

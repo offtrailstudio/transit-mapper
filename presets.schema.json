@@ -81,6 +81,21 @@
           "type": "array",
           "minItems": 2,
           "items": { "type": "string" }
+        },
+        "legs": {
+          "description": "Optional published track and times, one per hop: stopIds.length - 1 entries.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["seconds", "dwellSeconds", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "seconds": { "description": "Moving time to the next stop.", "type": "number", "minimum": 0 },
+              "dwellSeconds": { "description": "Scheduled hold on arrival there.", "type": "number", "minimum": 0 },
+              "path": { "description": "Encoded polyline (5 decimal places) between the two stops.", "type": "string" }
+            }
+          }
         }
       }
     },

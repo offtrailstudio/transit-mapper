@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXPORT_MARGIN_PX, ExportLayout } from "./exportGeometry";
-import { buildExportSvg, buildPreviewSvg, previewViewBox } from "./exportSvg";
+import { buildCardSvg, buildExportSvg, buildPreviewSvg, previewViewBox } from "./exportSvg";
 
 function layout(overrides: Partial<ExportLayout> = {}): ExportLayout {
   return {
@@ -260,6 +260,35 @@ describe("buildPreviewSvg", () => {
       layout({ stations: [{ ...station, name: "Very Long Station Name Indeed" }] })
     );
     expect(long).toBe(short);
+  });
+});
+
+describe("buildCardSvg", () => {
+  it("frames the whole of every name, whichever way it runs, and nothing of the sheet", () => {
+    const at = (rotate: number, textAnchor: "start" | "end") => {
+      const svg = buildCardSvg(
+        layout({
+          title: "Sheet title",
+          stations: [
+            { id: "a", name: "A long stop name", x: 1000, y: 1000, labelX: 1000, labelY: 1000, rotate, textAnchor },
+          ],
+        })
+      );
+      expect(svg).not.toMatch(/Sheet title|transitleague/);
+      return /viewBox="([^"]+)"/.exec(svg)![1].split(" ").map(Number);
+    };
+    const [, , flatWidth, flatHeight] = at(0, "start");
+    expect(flatWidth).toBeGreaterThan(600);
+    expect(flatHeight).toBeLessThan(400);
+    // Anchored at its end, the name reaches left of the stop instead of right.
+    expect(at(0, "end")[0]).toBeLessThan(500);
+    const [, , upWidth, upHeight] = at(-90, "start");
+    expect(upHeight).toBe(flatWidth);
+    expect(upWidth).toBe(flatHeight);
+  });
+
+  it("draws nothing for an empty map", () => {
+    expect(buildCardSvg(layout())).toBe("");
   });
 });
 

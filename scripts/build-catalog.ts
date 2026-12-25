@@ -18,12 +18,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  BUNDLED_ROUTE_CATALOG,
   ROUTE_CATALOG_SCHEMA_VERSION,
   validateRouteCatalog,
   type RouteCatalog,
   type RouteCatalogManifest,
 } from "../src/lib/presets/index";
+import { BUNDLED_ROUTE_CATALOG } from "../src/lib/presets/bundled";
 import { assembleCatalog } from "../src/gtfs";
 
 export type BuildCatalogOptions = {

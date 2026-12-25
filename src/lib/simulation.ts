@@ -2,6 +2,7 @@ import { DWELL_SECONDS, speedForRoute } from "./lineKinds";
 import { routeEdgeOffsets } from "./lineGeometry";
 import { primaryStopIds } from "./lines";
 import { octilinearPath } from "./octilinear";
+import { NO_REFINED_LEGS, RefinedLegs, RefinedLegsByRoute } from "./refinedLegs";
 import { approxMetersBetween } from "./stationClusters";
 import { Route, Stop, TransitMapData } from "./types";
 
@@ -11,7 +12,7 @@ type Knots = { t: number[]; d: number[] };
 export type RouteSchedule = {
   routeId: string;
   color: string;
-  /** Full octilinear polyline (lng/lat) in the route's forward direction. */
+  /** The drawn polyline (lng/lat) in the route's forward direction. */
   coords: [number, number][];
   /** Metres of each sub-segment (length = coords.length - 1). */
   segMeters: number[];
@@ -27,8 +28,8 @@ export type RouteSchedule = {
   stopIds: string[];
   /** Cumulative metres at each stop (length = stopIds.length). */
   stopMeters: number[];
-  /** Cruising speed in metres per second — the gap between two stops divided by it is the hop time. */
-  speedMps: number;
+  /** Moving time between consecutive stops, seconds (length = stopIds.length - 1). */
+  hopSeconds: number[];
   /** Seconds for one end-to-end trip, including dwell at intermediate stops. */
   tripSeconds: number;
   headwaySeconds: number;
@@ -59,21 +60,20 @@ function bearingDeg(a: [number, number], b: [number, number]): number {
 
 /**
  * Builds the (time → distance) knots for a trip that visits `stopDists` in
- * order, cruising at `speedMps` between them and holding `DWELL_SECONDS` at
- * every intermediate stop.
+ * order, taking `hopSeconds[i]` to reach stop `i + 1` and then holding there for
+ * `dwellSeconds[i]`, except at the terminus.
  */
-function buildKnots(stopDists: number[], speedMps: number): Knots {
+function buildKnots(stopDists: number[], hopSeconds: number[], dwellSeconds: number[]): Knots {
   const t = [0];
   const d = [stopDists[0]];
   let clock = 0;
   for (let k = 1; k < stopDists.length; k++) {
-    const cruise = speedMps > 0 ? Math.abs(stopDists[k] - stopDists[k - 1]) / speedMps : 0;
-    clock += cruise;
+    clock += hopSeconds[k - 1];
     t.push(clock);
     d.push(stopDists[k]);
     const isIntermediate = k < stopDists.length - 1;
     if (isIntermediate) {
-      clock += DWELL_SECONDS;
+      clock += dwellSeconds[k - 1];
       t.push(clock);
       d.push(stopDists[k]);
     }
@@ -107,37 +107,43 @@ export function pointAtDistance(
 ): { lng: number; lat: number; bearing: number; offsetPx: number } {
   const clamped = Math.max(0, Math.min(meters, schedule.totalMeters));
   const { coords, cumMeters, segMeters, segOffsetPx } = schedule;
-  for (let j = 0; j < coords.length - 1; j++) {
-    if (clamped >= cumMeters[j] && clamped <= cumMeters[j + 1]) {
-      const segLen = segMeters[j];
-      const frac = segLen > 0 ? (clamped - cumMeters[j]) / segLen : 0;
-      const a = coords[j];
-      const b = coords[j + 1];
-      return {
-        lng: a[0] + frac * (b[0] - a[0]),
-        lat: a[1] + frac * (b[1] - a[1]),
-        bearing: bearingDeg(a, b),
-        offsetPx: segOffsetPx[j],
-      };
+  // First segment that ends at or past the distance. Binary, because this runs
+  // per vehicle per frame and a real road has thousands of segments where an
+  // octilinear line had two.
+  let lo = 0;
+  let hi = coords.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cumMeters[mid + 1] >= clamped) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
     }
   }
-  const lastIndex = coords.length - 1;
-  const a = coords[Math.max(0, lastIndex - 1)];
-  const b = coords[lastIndex];
-  return { lng: b[0], lat: b[1], bearing: bearingDeg(a, b), offsetPx: segOffsetPx[lastIndex - 1] ?? 0 };
+  const segLen = segMeters[lo];
+  const frac = segLen > 0 ? (clamped - cumMeters[lo]) / segLen : 0;
+  const a = coords[lo];
+  const b = coords[lo + 1];
+  return {
+    lng: a[0] + frac * (b[0] - a[0]),
+    lat: a[1] + frac * (b[1] - a[1]),
+    bearing: bearingDeg(a, b),
+    offsetPx: segOffsetPx[lo],
+  };
 }
 
 /**
  * Turns one route into a movement schedule, or null if fewer than two of its
- * stops resolve to stops. The path is the same octilinear geometry the map
- * draws; building it stops at the first gap so a missing mid-route stop can't
+ * stops resolve to stops. The path is the same geometry the map draws — a hop's
+ * refined leg where it has one, octilinear otherwise — and building it stops at the first gap so a missing mid-route stop can't
  * teleport a vehicle across the map.
  */
 export function buildRouteSchedule(
   route: Route,
   stopsById: Map<string, Stop>,
   speedKmh: number,
-  offsets: number[]
+  offsets: number[],
+  legs: RefinedLegs = []
 ): RouteSchedule | null {
   const coords: [number, number][] = [];
   const segOffsetPx: number[] = [];
@@ -150,7 +156,7 @@ export function buildRouteSchedule(
     const b = stopsById.get(stopIds[i + 1]);
     if (!a || !b) break;
 
-    const path = octilinearPath([a.lng, a.lat], [b.lng, b.lat]);
+    const path = legs[i]?.path ?? octilinearPath([a.lng, a.lat], [b.lng, b.lat]);
     if (coords.length === 0) {
       coords.push(path[0]);
       stopVertexIndices.push(0);
@@ -180,7 +186,13 @@ export function buildRouteSchedule(
 
   const speedMps = speedKmh * MS_PER_KMH;
   const stopDists = stopVertexIndices.map((idx) => cumMeters[idx]);
-  const knots = buildKnots(stopDists, speedMps);
+  const hopSeconds = stopDists.slice(1).map((dist, i) => {
+    const leg = legs[i];
+    if (leg) return leg.seconds;
+    return speedMps > 0 ? (dist - stopDists[i]) / speedMps : 0;
+  });
+  const dwellSeconds = hopSeconds.map((_, i) => legs[i]?.dwellSeconds ?? DWELL_SECONDS);
+  const knots = buildKnots(stopDists, hopSeconds, dwellSeconds);
   const tripSeconds = knots.t[knots.t.length - 1];
   const headwaySeconds = (route.headwayMin ?? 0) * 60;
 
@@ -194,7 +206,7 @@ export function buildRouteSchedule(
     totalMeters,
     stopIds: servedStopIds,
     stopMeters: stopDists,
-    speedMps,
+    hopSeconds,
     tripSeconds,
     headwaySeconds,
     knots,
@@ -206,15 +218,22 @@ export function buildRouteSchedule(
  * its painted offsets match the drawn track. Null when the route is gone or has
  * too few resolvable stops to travel between.
  */
-export function buildRouteScheduleFor(data: TransitMapData, routeId: string): RouteSchedule | null {
+export function buildRouteScheduleFor(
+  data: TransitMapData,
+  routeId: string,
+  legs: RefinedLegsByRoute = NO_REFINED_LEGS
+): RouteSchedule | null {
   const route = data.routes.find((r) => r.id === routeId);
   if (!route) return null;
   const stopsById = new Map(data.stops.map((p) => [p.id, p]));
   const offsets = routeEdgeOffsets(data).get(route.id) ?? [];
-  return buildRouteSchedule(route, stopsById, speedForRoute(data, route), offsets);
+  return buildRouteSchedule(route, stopsById, speedForRoute(data, route), offsets, legs.get(route.id));
 }
 
-export function buildRouteSchedules(data: TransitMapData): RouteSchedule[] {
+export function buildRouteSchedules(
+  data: TransitMapData,
+  legs: RefinedLegsByRoute = NO_REFINED_LEGS
+): RouteSchedule[] {
   const stopsById = new Map(data.stops.map((p) => [p.id, p]));
   const offsetsByRoute = routeEdgeOffsets(data);
   const schedules: RouteSchedule[] = [];
@@ -223,7 +242,8 @@ export function buildRouteSchedules(data: TransitMapData): RouteSchedule[] {
       route,
       stopsById,
       speedForRoute(data, route),
-      offsetsByRoute.get(route.id) ?? []
+      offsetsByRoute.get(route.id) ?? [],
+      legs.get(route.id)
     );
     if (schedule) schedules.push(schedule);
   }

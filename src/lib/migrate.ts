@@ -3,7 +3,7 @@ import {
   defaultHeadwayForRouteType,
   defaultRouteTypes,
 } from "./lineKinds";
-import { LabelOverride, RouteType, RouteTypeSettings, Stop, StopPattern, TransitMapData } from "./types";
+import { Departure, LabelOverride, RouteType, RouteTypeSettings, Stop, StopPattern, TransitMapData } from "./types";
 
 /**
  * The shapes older stored maps could have. Before the GTFS rename (#10) the
@@ -26,6 +26,7 @@ type LegacyRoute = {
   kind?: RouteType;
   headwayMin?: number;
   frequencyMin?: number;
+  dwellSec?: number;
   hidden?: boolean;
   patterns?: StopPattern[];
   stopIds?: string[];
@@ -84,6 +85,7 @@ export function normalizeMapData(data: TransitMapData): TransitMapData {
           : typeof route.frequencyMin === "number"
             ? route.frequencyMin
             : defaultHeadwayForRouteType(routeType),
+      ...(typeof route.dwellSec === "number" && route.dwellSec >= 0 ? { dwellSec: route.dwellSec } : {}),
       ...(route.hidden ? { hidden: true } : {}),
       patterns,
     };
@@ -102,8 +104,20 @@ export function normalizeMapData(data: TransitMapData): TransitMapData {
     stops,
     routes,
     routeTypes,
+    ...(data.detail === "refined" ? { detail: "refined" as const } : {}),
+    ...(isDeparture(data.departure) ? { departure: data.departure } : {}),
     ...(labelOverrides ? { labelOverrides } : {}),
   };
+}
+
+function isDeparture(raw: unknown): raw is Departure {
+  if (!raw || typeof raw !== "object") return false;
+  const { day, time } = raw as Partial<Departure>;
+  return (
+    (day === "weekday" || day === "saturday" || day === "sunday") &&
+    typeof time === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  );
 }
 
 /** Keeps only well-formed overrides for stops that still exist. */

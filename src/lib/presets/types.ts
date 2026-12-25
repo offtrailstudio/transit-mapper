@@ -12,6 +12,14 @@ export const ROUTE_CATALOG_SCHEMA_VERSION = 2;
 export type CatalogStop = { id: string; name: string; lng: number; lat: number };
 
 /**
+ * One hop of the published trip a pattern was built from: moving time, the hold
+ * on arrival, and the encoded track between the two stops. Mirrors
+ * {@link import("../types").PublishedLeg}, but by position — a catalog pattern's
+ * stops never get rearranged.
+ */
+export type CatalogLeg = { seconds: number; dwellSeconds: number; path: string };
+
+/**
  * One ordered stop sequence a route runs — GTFS trip pattern. Mirrors
  * {@link import("../types").StopPattern}: a route owns at least one; more than
  * one models branches, short-turns, or direction variants. The first is primary
@@ -23,6 +31,8 @@ export type CatalogPattern = {
   name?: string;
   /** Ordered `CatalogStop` ids along this pattern. */
   stopIds: string[];
+  /** Published track and times, one per hop (`stopIds.length - 1`). Optional. */
+  legs?: CatalogLeg[];
 };
 
 /**

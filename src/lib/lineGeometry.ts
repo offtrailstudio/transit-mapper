@@ -1,16 +1,29 @@
 import { primaryStopIds } from "./lines";
 import { octilinearPath } from "./octilinear";
+import { RefinedLegsByRoute } from "./refinedLegs";
 import { clusterStations } from "./stationClusters";
 import { Stop, TransitMapData } from "./types";
 
 /**
  * How an edge between two consecutive stops is turned into a path. Defaults to
  * geographic octilinear routing in lng/lat; the schematic export swaps in a
- * router that works in its own already-planar coordinate space.
+ * router that works in its own already-planar coordinate space. `edge` says
+ * which hop of which route is being drawn, for routers whose answer depends on
+ * more than the two stops.
  */
-export type EdgeRouter = (a: Stop, b: Stop) => [number, number][];
+export type EdgeRouter = (
+  a: Stop,
+  b: Stop,
+  edge: { routeId: string; index: number }
+) => [number, number][];
 
 const geographicRouter: EdgeRouter = (a, b) => octilinearPath([a.lng, a.lat], [b.lng, b.lat]);
+
+/** Draws the real road or track where a hop has one, and the concept line where it doesn't. */
+export function refinedRouter(legs: RefinedLegsByRoute): EdgeRouter {
+  return (a, b, edge) =>
+    legs.get(edge.routeId)?.[edge.index]?.path ?? geographicRouter(a, b, edge);
+}
 
 export type RouteRun = {
   routeId: string;
@@ -130,7 +143,7 @@ export function buildRouteRuns(data: TransitMapData, routeEdge: EdgeRouter = geo
       if (!stopA || !stopB) continue;
 
       const offsetPixels = offsets[i];
-      const edgePath = routeEdge(stopA, stopB);
+      const edgePath = routeEdge(stopA, stopB, { routeId: route.id, index: i });
 
       if (currentRun && currentRun.offsetPixels === offsetPixels) {
         currentRun.coordinates.push(...edgePath.slice(1));
