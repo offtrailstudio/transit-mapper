@@ -2,14 +2,16 @@ import { offsetPolyline } from "./offsetPolyline";
 import { buildRouteRuns, EdgeRouter, LINE_WIDTH_PX, OFFSET_STEP_PX, refinedRouter } from "./lineGeometry";
 import { RefinedLegsByRoute } from "./refinedLegs";
 import { primaryStopIds } from "./lines";
-import { octilinearPathPlane, project, unproject } from "./octilinear";
-import { computeSchematicPositions } from "./schematicLayout";
+import { flatten } from "./diagram/paths";
+import { composeSheet, type DiagramSheet } from "./diagram/sheet";
+import type { WaterFeatures } from "./diagram/water";
+import { project, unproject } from "./octilinear";
 import { defaultTextMeasurer, type TextMeasurer, type TextStyle } from "./textMeasure";
-import { LabelOverride, Stop, TransitMapData } from "./types";
+import { LabelOverride, TransitMapData } from "./types";
 
-// Geographic: the map printed as-is, projected from real coordinates.
-// Schematic: redrawn as a Vignelli/Beck-style diagram (uniform spacing, clean
-// octilinear angles) so dense networks stay legible. See computeSchematicPositions.
+// Geographic: the map printed as-is, projected from real coordinates. Laid out here.
+// Schematic: redrawn as a diagram in the 1970s modernist manner (even spacing, 45 and
+// 90 degree bands, a dot per line per stop, level names). Laid out in `diagram/`.
 export type LayoutMode = "geographic" | "schematic";
 
 export type PrintSizeId = "12x16" | "18x24" | "24x36";
@@ -58,6 +60,8 @@ const LEGEND_HEADING_STYLE = {
   letterSpacingPx: 2,
 };
 
+/** Where the map came from, printed on every sheet. */
+export const FOOTER_TEXT = "www.transitleague.com";
 const MARGIN_IN = 1;
 // Uniform padding between the sheet edge and any content (title, footer,
 // legend, and the nearest station label) on all four sides. Exported so
@@ -73,7 +77,6 @@ const EXPORT_OFFSET_STEP_PX = Math.round(OFFSET_STEP_PX * (EXPORT_LINE_WIDTH_PX 
 // never kisses the ring.
 const LABEL_GAP_PX = 40;
 const LABEL_OFFSET_X_PX = STATION_RADIUS_PX + STATION_STROKE_WIDTH_PX + LABEL_GAP_PX;
-const LABEL_OFFSET_Y_PX = STATION_RADIUS_PX + STATION_STROKE_WIDTH_PX;
 // Reserved space, inside the uniform margin, for the title (only when one is
 // set) and the always-shown domain footer — the title/footer text plus a
 // generous gap down to the map so it doesn't crowd the artwork.
@@ -105,12 +108,6 @@ export type LabelMetrics = {
   style: TextStyle;
   /** The air two neighbouring labels need between them to read as two labels. */
   padding: number;
-  /** Offset from the dot to a label directly above or below it: the whole line
-   *  of text has to clear the ring, so it carries half the text height on top of
-   *  the gap the diagonals use. */
-  offsetAbove: number;
-  /** Offset from the dot to a schematic label's anchor, before the ring multiplier. */
-  angledOffset: number;
   /**
    * The single ring every label's anchor sits on. Radial text runs edge-on to
    * the stop, so one radius clears the marker in all eight directions — which is
@@ -124,8 +121,6 @@ export function labelMetrics(fontSizePx: number): LabelMetrics {
     fontSizePx,
     style: { fontSizePx, fontWeight: 600 },
     padding: Math.round(fontSizePx * 0.22),
-    offsetAbove: LABEL_OFFSET_X_PX + fontSizePx / 2,
-    angledOffset: LABEL_OFFSET_X_PX + fontSizePx / 2,
     radius: LABEL_OFFSET_X_PX + fontSizePx * 0.1,
   };
 }
@@ -159,9 +154,8 @@ export type ExportStation = {
   // computeExportLayout always sets it (see placeLabels). "middle" goes with the
   // directly-above/below slots, where the name straddles the dot.
   textAnchor?: TextAnchor;
-  // Degrees to rotate the label about (labelX, labelY). Schematic mode angles
-  // labels at -45° (the Vignelli up-to-the-right diagonal); geographic leaves
-  // this undefined (horizontal).
+  // Degrees to rotate the label about (labelX, labelY). Absent = level, which every
+  // schematic label is.
   rotate?: number;
   /**
    * The name is deliberately not printed for this stop. The dot still is —
@@ -198,6 +192,8 @@ export type ExportLayout = {
   // be requested for exactly this window and dropped in pixel-aligned. Only set
   // in geographic mode — schematic distorts geography, so no real map fits it.
   geoBounds?: GeoBounds;
+  /** The whole sheet, in schematic mode. `lines` and `stations` then just report where it put things. */
+  sheet?: DiagramSheet;
 };
 
 export type GeoBounds = { minLng: number; minLat: number; maxLng: number; maxLat: number };
@@ -409,16 +405,6 @@ const COST_LINE_CROSS = 6;
 const COST_PER_RING = 1.5;
 const COST_PER_RANK = 0.4;
 
-// Schematic scores a whole run at once, so its obstacle cost is a per-stop mean
-// while these preference terms are flat. They have to stay well under what one
-// stop clearing a route is worth once spread across a run (COST_LINE_CROSS / n),
-// or a five-stop comb will never step outward to fix the one label sitting on a
-// crossing line — which is exactly what the geographic constants did here.
-const SCHEMATIC_ANGLE_PENALTY = 0.8;
-const SCHEMATIC_SIDE_PENALTY = 0.2;
-const SCHEMATIC_RING_PENALTY = 0.3;
-
-
 /**
  * What it costs to put `box` here. Summed rather than tested as a boolean: the
  * old placer took the first slot that was clear and, when none was, fell back
@@ -572,267 +558,6 @@ function placeLabels(
   return stations.map((station) => result.get(station.id)!);
 }
 
-// Undirected orientation (degrees, [0, 180)) of the segment a→b in canvas space.
-function orientation(a: [number, number], b: [number, number]): number {
-  const deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-  return ((deg % 180) + 180) % 180;
-}
-
-// Snap an undirected orientation to the nearest octilinear axis: 0, 45, 90, 135.
-function snapAxis(deg: number): number {
-  return (Math.round(deg / 45) * 45) % 180;
-}
-
-type LabelRun = { ids: string[]; axis: number };
-
-/**
- * Splits every line into maximal straight runs — consecutive stops whose edges
- * share one octilinear axis. Labels are then decided per run (not per stop), so
- * a trunk's names don't zig-zag from side to side. A corner stop belongs to the
- * run ending at it; the next run starts there too, but whichever run is placed
- * first claims the label.
- */
-function buildLabelRuns(routes: TransitMapData["routes"], posById: Map<string, [number, number]>): LabelRun[] {
-  const runs: LabelRun[] = [];
-  for (const route of routes) {
-    const stops = primaryStopIds(route).filter((id) => posById.has(id));
-    if (stops.length === 0) continue;
-    if (stops.length === 1) {
-      runs.push({ ids: [stops[0]], axis: 90 });
-      continue;
-    }
-    let start = 0;
-    let axis = snapAxis(orientation(posById.get(stops[0])!, posById.get(stops[1])!));
-    for (let i = 1; i < stops.length - 1; i++) {
-      const next = snapAxis(orientation(posById.get(stops[i])!, posById.get(stops[i + 1])!));
-      if (next !== axis) {
-        runs.push({ ids: stops.slice(start, i + 1), axis });
-        start = i;
-        axis = next;
-      }
-    }
-    runs.push({ ids: stops.slice(start), axis });
-  }
-  return runs;
-}
-
-// The label orientations (screen degrees) that read well against a run on the
-// given axis, best first. A vertical trunk takes horizontal labels down one
-// side; a horizontal trunk must angle its labels (horizontal ones would collide
-// along the row); a diagonal trunk reads best horizontal, vertical as fallback.
-function axisLabelAngles(axis: number): number[] {
-  if (axis === 0) return [-45, 45];
-  if (axis === 90) return [0];
-  return [0, -90];
-}
-
-// Where a single station's label sits for a chosen run axis, label angle, and
-// side. The label is offset perpendicular to the run and anchored so its text
-// runs outward, away from the track.
-function schematicPlacement(
-  x: number,
-  y: number,
-  width: number,
-  axis: number,
-  angle: number,
-  side: 1 | -1,
-  ring: number,
-  metrics: LabelMetrics
-): { labelX: number; labelY: number; anchor: TextAnchor; box: Box } {
-  const perp = ((axis + 90) * Math.PI) / 180;
-  const nx = Math.cos(perp) * side;
-  const ny = Math.sin(perp) * side;
-  const off = metrics.radius * ring;
-  const labelX = x + nx * off;
-  const labelY = y + ny * off;
-  const rad = (angle * Math.PI) / 180;
-  const anchor: TextAnchor = Math.cos(rad) * nx + Math.sin(rad) * ny >= 0 ? "start" : "end";
-  return { labelX, labelY, anchor, box: labelBox(labelX, labelY, width, anchor, angle, metrics.fontSizePx) };
-}
-
-/**
- * Schematic label placement. Decides each straight run's labels together — one
- * angle and one side for the whole run — so a trunk reads as a tidy parallel
- * comb instead of names jumping between sides and tilts. Longer runs are placed
- * first (they set the dominant combs); a shared stop is claimed by the first run
- * to place it. For each run it scores every (angle, side) option across all the
- * run's stops and takes the one with the least off-sheet/collision cost.
- */
-function placeSchematicLabels(
-  stations: { id: string; name: string; x: number; y: number }[],
-  frame: Frame,
-  obstacles: LabelObstacles,
-  routes: TransitMapData["routes"],
-  measure: TextMeasurer,
-  metrics: LabelMetrics,
-  overrides: Record<string, LabelOverride>
-): ExportStation[] {
-  const byId = new Map(stations.map((s) => [s.id, s]));
-  const posById = new Map(stations.map((s) => [s.id, [s.x, s.y] as [number, number]]));
-  const placedLabels: Box[] = [];
-  const result = new Map<string, ExportStation>();
-
-  const widthOf = (name: string) => measure(name, metrics.style);
-  // What each label ended up as, so the repair pass below can score a station's
-  // current slot against its alternatives without re-deriving it.
-  const placement = new Map<string, { box: Box; axis: number }>();
-
-  const place = (
-    id: string,
-    angle: number,
-    box: Box,
-    labelX: number,
-    labelY: number,
-    anchor: TextAnchor,
-    axis: number
-  ) => {
-    const s = byId.get(id)!;
-    placedLabels.push(box);
-    placement.set(id, { box, axis });
-    result.set(id, {
-      id: s.id,
-      name: s.name,
-      x: s.x,
-      y: s.y,
-      labelX,
-      labelY,
-      textAnchor: anchor,
-      ...(angle !== 0 ? { rotate: angle } : {}),
-    });
-  };
-
-  // Overrides are settled first, so the run pass sees them as fixed points and
-  // lays its combs around them rather than fighting for the same space.
-  for (const station of stations) {
-    const override = overrides[station.id];
-    if (!override) continue;
-    if (override.hidden) {
-      result.set(station.id, {
-        id: station.id,
-        name: station.name,
-        x: station.x,
-        y: station.y,
-        labelX: station.x,
-        labelY: station.y,
-        labelHidden: true,
-      });
-      continue;
-    }
-    if (override.angle !== undefined) {
-      const placed = placeAtAngle(station, widthOf(station.name), override.angle, metrics);
-      placedLabels.push(placed.box);
-      placement.set(station.id, { box: placed.box, axis: 90 });
-      result.set(station.id, {
-        id: station.id,
-        name: station.name,
-        x: station.x,
-        y: station.y,
-        labelX: placed.labelX,
-        labelY: placed.labelY,
-        textAnchor: placed.anchor,
-        labelAngle: override.angle,
-        ...(placed.rotate !== 0 ? { rotate: placed.rotate } : {}),
-      });
-    }
-  }
-
-  const runs = buildLabelRuns(routes, posById).sort((a, b) => b.ids.length - a.ids.length);
-
-  for (const run of runs) {
-    const ids = run.ids.filter((id) => byId.has(id) && !result.has(id));
-    if (ids.length === 0) continue;
-
-    const angles = axisLabelAngles(run.axis);
-    // The whole comb can also step outward together — it stays as tidy, and it
-    // is often the only way a trunk's names clear the routes crossing it.
-    const plans = angles.flatMap((angle, angleIndex) =>
-      ([1, -1] as const).flatMap((side) =>
-        LABEL_RINGS.map((ring, ringIndex) => {
-          const placements = ids.map((id) => {
-            const s = byId.get(id)!;
-            return schematicPlacement(s.x, s.y, widthOf(s.name), run.axis, angle, side, ring, metrics);
-          });
-          // Prefer the first (more readable) angle and, all else equal, the
-          // +side and the near ring. Costs are averaged over the run so a long
-          // trunk isn't scored on sheer length against a short one — the
-          // comparison is only ever between this run's own options, and every
-          // one of them covers the same stops.
-          const penalties = placements.map((p) => placementCost(p.box, frame, obstacles, placedLabels, metrics.padding));
-          const mean = penalties.reduce((sum, value) => sum + value, 0) / Math.max(1, penalties.length);
-          const cost =
-            mean +
-            angleIndex * SCHEMATIC_ANGLE_PENALTY +
-            (side === 1 ? 0 : SCHEMATIC_SIDE_PENALTY) +
-            ringIndex * SCHEMATIC_RING_PENALTY;
-          return { angle, placements, cost };
-        })
-      )
-    );
-    const chosen = plans.reduce((a, b) => (b.cost < a.cost ? b : a));
-    ids.forEach((id, i) => {
-      const p = chosen.placements[i];
-      place(id, chosen.angle, p.box, p.labelX, p.labelY, p.anchor, run.axis);
-    });
-  }
-
-  // Stations on no line (isolated dots): a plain horizontal label to the right.
-  for (const s of stations) {
-    if (result.has(s.id)) continue;
-    const p = schematicPlacement(s.x, s.y, widthOf(s.name), 90, 0, -1, 1, metrics);
-    place(s.id, 0, p.box, p.labelX, p.labelY, p.anchor, 90);
-  }
-
-  // Repair pass. A run commits to one angle and one side for every stop on it,
-  // which is what makes a trunk read as a tidy comb — but it also means a stop
-  // whose own slot is fouled (by a crossing route, or by another run's comb)
-  // cannot be fixed while its run is being placed. Those few are re-placed on
-  // their own here. Two names stepped out of a comb still reads as a comb, and
-  // beats printing over the track.
-  for (const station of stations) {
-    // Never second-guess a hand-placed label.
-    if (overrides[station.id]) continue;
-    const current = placement.get(station.id);
-    if (!current) continue;
-    // Everything except this label's own box, so it isn't scored against itself.
-    const others = placedLabels.filter((box) => box !== current.box);
-    const currentCost = placementCost(current.box, frame, obstacles, others, metrics.padding);
-    if (currentCost === 0) continue;
-
-    const width = widthOf(station.name);
-    const options = axisLabelAngles(current.axis).flatMap((angle, angleIndex) =>
-      ([1, -1] as const).flatMap((side) =>
-        LABEL_RINGS.map((ring, ringIndex) => {
-          const p = schematicPlacement(station.x, station.y, width, current.axis, angle, side, ring, metrics);
-          const cost =
-            placementCost(p.box, frame, obstacles, others, metrics.padding) +
-            angleIndex * SCHEMATIC_ANGLE_PENALTY +
-            (side === 1 ? 0 : SCHEMATIC_SIDE_PENALTY) +
-            ringIndex * SCHEMATIC_RING_PENALTY;
-          return { cost, angle, p };
-        })
-      )
-    );
-
-    const chosen = options.reduce((a, b) => (b.cost < a.cost ? b : a));
-    // Only move it if the alternative is genuinely better — the run's own choice
-    // wins ties, so a label never leaves its comb for nothing.
-    if (chosen.cost >= currentCost) continue;
-
-    const index = placedLabels.indexOf(current.box);
-    if (index >= 0) placedLabels[index] = chosen.p.box;
-    placement.set(station.id, { box: chosen.p.box, axis: current.axis });
-    result.set(station.id, {
-      ...result.get(station.id)!,
-      labelX: chosen.p.labelX,
-      labelY: chosen.p.labelY,
-      textAnchor: chosen.p.anchor,
-      ...(chosen.angle !== 0 ? { rotate: chosen.angle } : { rotate: undefined }),
-    });
-  }
-
-  return stations.map((s) => result.get(s.id)!);
-}
-
 /** Distinct routes in the order they were added — one legend row each. */
 function distinctRoutes(data: TransitMapData): { name: string; color: string }[] {
   const seen = new Set<string>();
@@ -898,6 +623,31 @@ function buildLegend(
   };
 }
 
+/** Reports a finished diagram the way a caller of any layout expects: where each line and stop landed. */
+function sheetLayout(sheet: DiagramSheet, title: string): ExportLayout {
+  const { diagram } = sheet;
+  return {
+    widthPx: sheet.widthPx,
+    heightPx: sheet.heightPx,
+    title,
+    labelFontSizePx: diagram.fontSize,
+    lines: diagram.lines.map(({ routeId, color, corners }) => ({ routeId, color, points: flatten(corners) })),
+    stations: diagram.stops.flatMap(({ stopIds, name, at: [x, y], label, hidden }) =>
+      stopIds.map((id): ExportStation => ({
+        id,
+        name,
+        x,
+        y,
+        labelX: label?.x ?? x,
+        labelY: label ? (label.box.minY + label.box.maxY) / 2 : y,
+        ...(label ? { textAnchor: label.align, labelAngle: label.bearing } : {}),
+        ...(hidden ? { labelHidden: true } : {}),
+      }))
+    ),
+    sheet,
+  };
+}
+
 /**
  * Projects the current map's lines and stations into a fixed-size, print-DPI
  * pixel space: uniformly scaled to fit the target size (never independent
@@ -914,7 +664,14 @@ export function computeExportLayout(
   data: TransitMapData,
   sizeId: PrintSizeId,
   mode: LayoutMode = "geographic",
-  options: { measureText?: TextMeasurer; labelFontSizePx?: number; legs?: RefinedLegsByRoute } = {}
+  options: {
+    measureText?: TextMeasurer;
+    /** In schematic mode, relative to `LABEL_FONT_SIZE_PX`: the diagram picks its own size and scales that. */
+    labelFontSizePx?: number;
+    legs?: RefinedLegsByRoute;
+    /** Rivers and shores to draw behind a schematic map. */
+    water?: WaterFeatures;
+  } = {}
 ): ExportLayout {
   // Injectable so a caller (and the tests) can pin exact metrics; the default
   // asks the real font wherever a canvas exists.
@@ -927,6 +684,21 @@ export function computeExportLayout(
   const widthPx = Math.round(size.widthIn * EXPORT_DPI);
   const heightPx = Math.round(size.heightIn * EXPORT_DPI);
   const marginPx = MARGIN_IN * EXPORT_DPI;
+  if (mode === "schematic") {
+    const sheet = composeSheet(
+      data,
+      {
+        widthPx,
+        heightPx,
+        marginPx,
+        textScale: metrics.fontSizePx / LABEL_FONT_SIZE_PX,
+        water: options.water,
+        footer: FOOTER_TEXT,
+      },
+      measure
+    );
+    return sheetLayout(sheet, data.title);
+  }
   const legendResult = buildLegend(data, heightPx, marginPx, measure);
   const legendHeightPx = legendResult ? legendResult.card.height : 0;
   const topMarginPx = marginPx + (data.title ? TITLE_AREA_PX : 0);
@@ -936,26 +708,14 @@ export function computeExportLayout(
   const legend = legendResult?.entries;
   const legendCard = legendResult?.card;
 
-  // Schematic mode lays every station out on an abstract plane up front, then
-  // routes edges through those planar positions. Geographic mode is untouched:
-  // it routes in lng/lat and projects afterwards.
-  const schematic = mode === "schematic";
-  const positions = schematic ? computeSchematicPositions(data) : null;
-  const planeOf = (stop: Stop): [number, number] =>
-    positions?.get(stop.id) ?? project(stop.lng, stop.lat);
-  const routeEdge: EdgeRouter | undefined = schematic
-    ? (a, b) => octilinearPathPlane(planeOf(a), planeOf(b))
-    : options.legs && refinedRouter(options.legs);
-
-  const runs = buildRouteRuns(data, routeEdge);
+  const runs = buildRouteRuns(data, options.legs && refinedRouter(options.legs));
   const projectedRuns = runs.map((run) => ({
     ...run,
-    // Schematic runs already carry planar coordinates; geographic ones are lng/lat.
-    points: schematic ? run.coordinates : run.coordinates.map(([lng, lat]) => project(lng, lat)),
+    points: run.coordinates.map(([lng, lat]) => project(lng, lat)),
   }));
   const projectedStations = data.stops.map((stop) => ({
     ...stop,
-    projected: planeOf(stop),
+    projected: project(stop.lng, stop.lat),
   }));
 
   const allProjectedPoints = [
@@ -999,9 +759,7 @@ export function computeExportLayout(
   // Vignelli sheet).
   const [minLng, maxLat] = unproject(...fromCanvas(0, 0));
   const [maxLng, minLat] = unproject(...fromCanvas(widthPx, heightPx));
-  const geoBounds: GeoBounds | undefined = schematic
-    ? undefined
-    : { minLng, minLat, maxLng, maxLat };
+  const geoBounds: GeoBounds = { minLng, minLat, maxLng, maxLat };
 
   const lines = projectedRuns.map((run) => {
     const canvasPoints = run.points.map(toCanvas);
@@ -1056,11 +814,7 @@ export function computeExportLayout(
     maxY: heightPx - marginPx - FOOTER_AREA_PX,
   };
 
-  // Schematic places labels per straight run (one side + angle per run) so a
-  // trunk's names don't jump sides; geographic keeps the per-station slots.
-  const stations = schematic
-    ? placeSchematicLabels(canvasStations, frame, obstacles, data.routes, measure, metrics, overrides)
-    : placeLabels(canvasStations, frame, obstacles, data.routes, measure, metrics, overrides);
+  const stations = placeLabels(canvasStations, frame, obstacles, data.routes, measure, metrics, overrides);
 
   return { widthPx, heightPx, title: data.title, labelFontSizePx: metrics.fontSizePx, lines, stations, legend, legendCard, geoBounds };
 }

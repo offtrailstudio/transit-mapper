@@ -71,9 +71,23 @@ import { buildExportSvg, computeExportLayout } from "@offtrailstudio/transit-map
 const svg = buildExportSvg(computeExportLayout(map, "18x24", "schematic"));
 ```
 
-`buildCardSvg` gives the same map cropped to its stops and names, for a card or a chat.
-`"schematic"` straightens the map; `"geographic"` keeps stops in place, with
-straight lines unless you pass `legs`.
+`"schematic"` redraws the map as a diagram in the manner of the modernist subway
+maps of the 1970s: stops evenly spaced, lines only at 45 and 90 degrees, routes that
+share a corridor running as parallel bands, a dot for every line at every stop, and
+every name level and clear of the lines. It works on any map, comes out the same every
+time, and takes from half a second for one route to a few seconds for a hundred stops.
+
+`"geographic"` keeps stops in place, with straight lines unless you pass `legs`.
+`buildCardSvg` gives either one cropped to its stops and names, for a card or a chat.
+
+A schematic map can have simplified rivers and shores behind it. Bring your own
+outlines ([Natural Earth](https://www.naturalearthdata.com) is public domain) and pass
+the ones inside `waterBounds(map)`:
+
+```ts
+const water = { rivers: [{ name: "Hudson", size: 1, points: [[-73.94, 42.1], [-73.95, 41.9]] }], areas: [] };
+computeExportLayout(map, "18x24", "schematic", { water });
+```
 
 ## Add real routes
 

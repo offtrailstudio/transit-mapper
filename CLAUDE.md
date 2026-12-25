@@ -91,7 +91,36 @@ pruned shared stop table) → `assemble.ts` (combine fragments → validate).
 else the bundled fallback (what CI validates). The token value belongs in the
 host app (transit-league), not here.
 
-## Print export: label placement (`exportGeometry.ts`)
+## The diagram (`lib/diagram/`): schematic mode
+
+`computeExportLayout(map, size, "schematic")` hands over to `composeSheet`, and
+`layout.sheet` carries the result. One file per step, each pure and seeded:
+
+1. `network.ts`: stops into places, routes into hops. Merges two operators' records of
+   one station, and threads an express through the stops it skips so it runs beside the
+   local (`calls` says where it stops, and so gets a dot).
+2. `lattice.ts`: where every stop goes. Integer grid, `HOP` = 7 steps, because a
+   diagonal hop of 5,5 is then 7.07 long. Every way of joining two grid points is at 45
+   or 90 degrees **by construction**; the rest (even hops, true bearings, few turns,
+   nothing crowded) are costs that annealing trades off. Tune `COST`, don't special-case.
+3. `bands.ts`: which line runs beside which. Minimises crossings, then slides corridors
+   so lines carry straight on past a junction.
+4. `paths.ts`: the drawn bands. Bends in a corridor share one centre.
+5. `labels.ts`: level names. Candidates are pushed out from the stop until clear of
+   every line; a name on the far side of another line, or nearer another stop, costs.
+6. `water.ts`: rivers and shores bent to match the stops, then redrawn at 45 and 90
+   degrees. A river that would put a stop on the wrong bank is retried, then left out.
+7. `compose.ts` finds the largest type with no clashes; `sheet.ts` adds title and key;
+   `svg.ts` draws.
+
+- The rules are tests (`diagram.test.ts`): angles, a dot per line per stop in order, even
+  hops, no name on a line or another name, right bank, same output every time. Look at
+  the picture too: they can't tell you it's ugly.
+- Laying out is slow and only depends on `stops` and `routes`, so it's cached on those
+  array identities. Don't mutate them in place.
+- It's an original design in a manner. No agency's symbols, letters or colours.
+
+## Geographic export: label placement (`exportGeometry.ts`)
 
 `computeExportLayout` → `ExportLayout` → `buildExportSvg` is a pure pipeline: the
 same call renders the download and would render a live preview, so the two can't
@@ -117,14 +146,11 @@ are drawn with a white halo (readable over a line, unreadable over each other).
   yanked it inwards. Consistency won; the per-stop controls handle the strays.
 - **Radial text packs better than horizontal**: a name runs *away* from its stop
   rather than sideways across its neighbours, which is why label-on-label
-  collisions are zero in both modes. The trade is route crossings — a flat bearing
+  collisions are zero. The trade is route crossings — a flat bearing
   runs along the line the stop sits on, and a junction stop can have no clear
   bearing at all.
 - Busiest stops (`labelPriority`) are placed first, so file order can't let a
   minor halt take the slot an interchange needed.
-- **Schematic**: still one angle + side + ring per straight *run* (that's what
-  makes a trunk read as a comb), then a **repair pass** re-places individually the
-  few labels a run's single choice left fouled.
 - Only label-against-label is scored with `LABEL_PADDING_PX`. A label needs no
   extra clearance from a route or the margin, and demanding it there costs
   placements that were fine.
@@ -133,15 +159,10 @@ are drawn with a white halo (readable over a line, unreadable over each other).
 the real advance width in the font `exportSvg.ts` draws with, memoized per
 (text, size, weight, spacing). A character-count estimate is off by ~2× between
 "Illinois Institute of Technology" and "WWWWWWWW", and every collision box
-inherits that error. `estimateTextWidth` is the fallback for SSR and jsdom (whose
-2D context is unimplemented — hence the "Not implemented: getContext" line in
-test output, which is the fallback working, not a failure). Because tests run on
+inherits that error. `estimateTextWidth` is the fallback for servers and jsdom: it adds
+up Helvetica's own letter widths, so it's exact for Latin text. Because tests run on
 the estimate, **the numbers in the realistic-network test are a regression ratchet,
 not a prediction of the printed sheet** — verify real output in a browser.
-
-Current state on that network with real metrics: geographic is clean (no label on
-another label, none on a route); schematic still leaves ~1 pair and ~3 on-line,
-limited by the per-run comb constraint.
 
 ### Per-stop label overrides
 
@@ -158,8 +179,8 @@ map file.
   `normalizeMapData` snaps and wraps whatever was in the file.
 - **An override is placed first and absolutely**, cost be damned — a placement the
   placer could overrule wouldn't be an override. Its box still joins the obstacle
-  set, so automatic labels route around it, and the schematic repair pass skips
-  overridden stops entirely.
+  set, so automatic labels route around it. In schematic mode the name goes to that side
+  of the stop but stays level.
 - **Hiding a label never hides the stop.** The dot still prints, at
   `MINOR_STATION_RADIUS_PX` (55% of full), reading as a minor halt against a
   named interchange. A hidden label also claims *no* collision box, so turning one
