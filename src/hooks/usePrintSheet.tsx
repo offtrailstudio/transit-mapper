@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { useEditorConfig } from "../context/ConfigContext";
 import { useMapData } from "../context/MapDataContext";
 import { usePrintMode } from "../context/PrintModeContext";
+import { useRefinedRoutes } from "../context/RefinedRoutesContext";
 import { basemapStaticUrl, fetchBasemapDataUri } from "../lib/basemap";
 import { downloadBlob } from "../lib/download";
 import { computeExportLayout, EXPORT_DPI, type ExportLayout, type LayoutMode } from "../lib/exportGeometry";
@@ -38,6 +39,7 @@ export type PrintSheet = {
 function useBuildPrintSheet(): PrintSheet {
   const { mapboxToken } = useEditorConfig();
   const { state } = useMapData();
+  const { legs } = useRefinedRoutes();
   const { settings, isPrinting } = usePrintMode();
   const [isDownloading, setIsDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +57,9 @@ function useBuildPrintSheet(): PrintSheet {
     () =>
       computeExportLayout(isPrinting ? state.data : EMPTY_MAP_DATA, settings.sizeId, settings.mode, {
         labelFontSizePx: settings.labelFontSizePx,
+        legs,
       }),
-    [isPrinting, state.data, settings.sizeId, settings.mode, settings.labelFontSizePx]
+    [isPrinting, state.data, settings.sizeId, settings.mode, settings.labelFontSizePx, legs]
   );
 
   const basemapUrl =

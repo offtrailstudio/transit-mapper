@@ -4,8 +4,10 @@ import { useState } from "react";
 import { MapProvider } from "react-map-gl/mapbox";
 import { PinModeProvider } from "../context/PinModeContext";
 import { PrintModeProvider, usePrintMode } from "../context/PrintModeContext";
+import { RefinedRoutesProvider } from "../context/RefinedRoutesContext";
 import { SimModeProvider } from "../context/SimModeContext";
 import { MobileTopBar } from "./MobileTopBar";
+import { DetailToggle } from "./sim/DetailToggle";
 import { FollowBanner } from "./sim/FollowBanner";
 import { FollowRoutePicker } from "./sim/FollowRoutePicker";
 import { SimControls } from "./sim/SimControls";
@@ -33,6 +35,7 @@ export function AppShell({
 }) {
   return (
     <MapProvider>
+      <RefinedRoutesProvider>
       <PinModeProvider>
       <SimModeProvider>
       <PrintModeProvider>
@@ -42,6 +45,7 @@ export function AppShell({
       </PrintModeProvider>
       </SimModeProvider>
       </PinModeProvider>
+      </RefinedRoutesProvider>
     </MapProvider>
   );
 }
@@ -80,9 +84,12 @@ function ShellLayout({
               transport along the bottom. */}
           {!isPrinting && (
             <>
-              <div className="pointer-events-none absolute left-4 top-4 z-40 flex">
+              <div className="pointer-events-none absolute left-4 top-4 z-40 flex flex-col items-start gap-2 sm:flex-row">
                 <div className="pointer-events-auto">
                   <ViewModeMenu />
+                </div>
+                <div className="pointer-events-auto">
+                  <DetailToggle />
                 </div>
               </div>
               <FollowBanner />

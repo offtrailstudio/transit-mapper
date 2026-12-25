@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "react-map-gl/mapbox";
 import { useMapData } from "../../context/MapDataContext";
+import { useRefinedRoutes } from "../../context/RefinedRoutesContext";
 import { useSimMode } from "../../context/SimModeContext";
 import { useFollowRun } from "../../hooks/useFollowRun";
 import { buildRouteSchedules } from "../../lib/simulation";
@@ -25,6 +26,7 @@ const EMPTY: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: "FeatureCollecti
 export function VehiclesLayer() {
   const { current: mapRef } = useMap();
   const { state } = useMapData();
+  const { legs } = useRefinedRoutes();
   const { subscribeFrame, publishFrame, simSecondsRef } = useSimMode();
 
   // The frame subscriber below is registered once and reads schedules through
@@ -35,8 +37,8 @@ export function VehiclesLayer() {
   // then filtered, so a hidden route runs no vehicles while sim mode is open.
   const schedules = useMemo(() => {
     const hiddenIds = new Set(state.data.routes.filter((route) => route.hidden).map((route) => route.id));
-    return buildRouteSchedules(state.data).filter((schedule) => !hiddenIds.has(schedule.routeId));
-  }, [state.data]);
+    return buildRouteSchedules(state.data, legs).filter((schedule) => !hiddenIds.has(schedule.routeId));
+  }, [state.data, legs]);
   const schedulesRef = useRef(schedules);
   useEffect(() => {
     schedulesRef.current = schedules;

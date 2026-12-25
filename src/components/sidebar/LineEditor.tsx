@@ -5,7 +5,9 @@ import { Plus } from "lucide-react";
 import { useMapData } from "../../context/MapDataContext";
 import { primaryStopIds } from "../../lib/lines";
 import { Route } from "../../lib/types";
+import { useRefinedRoutes } from "../../context/RefinedRoutesContext";
 import { AddStopModal } from "./AddStopModal";
+import { milesLabel, minutesLabel, RefinedRoutePanel } from "./RefinedRoutePanel";
 
 export function RouteEditor({ route }: { route: Route }) {
   const { state, dispatch, readOnly } = useMapData();
@@ -13,6 +15,7 @@ export function RouteEditor({ route }: { route: Route }) {
 
   const stopsById = new Map(state.data.stops.map((p) => [p.id, p]));
   const stopIds = primaryStopIds(route);
+  const legs = useRefinedRoutes().legs.get(route.id);
 
   return (
     <div className="space-y-4">
@@ -47,6 +50,8 @@ export function RouteEditor({ route }: { route: Route }) {
         )}
       </div>
 
+      <RefinedRoutePanel route={route} />
+
       <div>
         <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
           Stops
@@ -60,11 +65,10 @@ export function RouteEditor({ route }: { route: Route }) {
             {stopIds.map((stopId, index) => {
               const stop = stopsById.get(stopId);
               if (!stop) return null;
+              const leg = legs?.[index];
               return (
-                <li
-                  key={stopId}
-                  className="flex items-center gap-1 rounded-md bg-neutral-200 px-2 py-1 text-base text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200"
-                >
+                <li key={stopId}>
+                <div className="flex items-center gap-1 rounded-md bg-neutral-200 px-2 py-1 text-base text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
                   <span className="w-4 shrink-0 text-xs text-neutral-500">{index + 1}</span>
                   <span className="flex-1 truncate">{stop.name}</span>
                   {!readOnly && (
@@ -103,6 +107,12 @@ export function RouteEditor({ route }: { route: Route }) {
                       </button>
                     </>
                   )}
+                </div>
+                {leg && (
+                  <p className="py-0.5 pl-7 text-xs tabular-nums text-neutral-500">
+                    {minutesLabel(leg.seconds)} · {milesLabel(leg.meters)}
+                  </p>
+                )}
                 </li>
               );
             })}

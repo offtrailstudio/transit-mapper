@@ -1,5 +1,5 @@
 import { ROUTE_TYPES } from "../lineKinds";
-import { RouteNetwork, CatalogRoute, CatalogStop, ROUTE_CATALOG_SCHEMA_VERSION } from "./types";
+import { RouteNetwork, CatalogLeg, CatalogRoute, CatalogStop, ROUTE_CATALOG_SCHEMA_VERSION } from "./types";
 import { upgradeLegacyCatalog, validateLegacyCatalog } from "./legacy";
 
 export { ROUTE_CATALOG_SCHEMA_VERSION };
@@ -56,6 +56,8 @@ export type ResolvedRoute = {
   description?: string;
   groupId?: string;
   stops: CatalogStop[];
+  /** Published track and times between consecutive `stops`, when the source has them. */
+  legs?: CatalogLeg[];
 };
 
 function assertRouteType(value: unknown, label: string): void {
@@ -169,7 +171,9 @@ export function resolveCatalogRoute(catalog: RouteCatalog, route: CatalogRoute):
     .map((id) => byId.get(id))
     .filter((stop): stop is CatalogStop => stop !== undefined);
   const { patterns: _patterns, ...rest } = route;
-  return { ...rest, stops };
+  // Legs are positional, so they only hold if no stop was dropped above.
+  const legs = primary?.legs?.length === stops.length - 1 ? primary.legs : undefined;
+  return { ...rest, stops, ...(legs ? { legs } : {}) };
 }
 
 /**

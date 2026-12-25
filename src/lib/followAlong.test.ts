@@ -52,12 +52,12 @@ describe("buildFollowTimeline", () => {
     expect(timeline.runSeconds).toBeCloseTo(timeline.arrivals[2] + FOLLOW_DWELL_REAL_SECONDS, 6);
   });
 
-  it("spends distance / speed between consecutive stops", () => {
+  it("spends the schedule's own moving time between consecutive stops", () => {
     const schedule = scheduleFor(["p0", "p1"], [0, 1]);
     const timeline = buildFollowTimeline(schedule)!;
     const hop = timeline.arrivals[1] - timeline.departures[0];
 
-    expect(hop).toBeCloseTo(schedule.totalMeters / schedule.speedMps, 3);
+    expect(hop).toBeCloseTo(schedule.hopSeconds[0], 3);
   });
 
   it("names only the stops the geometry reached", () => {

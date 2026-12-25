@@ -45,7 +45,14 @@ export type { CloudMap } from "./lib/cloudSync";
 
 // --- Data model & migration ---
 export { normalizeMapData } from "./lib/migrate";
-export type { TransitMapData, LabelOverride } from "./lib/types";
+export type {
+  TransitMapData,
+  LabelOverride,
+  MapDetail,
+  Departure,
+  DepartureDay,
+  PublishedLeg,
+} from "./lib/types";
 
 // --- Adding real routes (drives the "Add a route" picker) ---
 // The picker searches a host-supplied `RouteSource` (via `MapDataProvider`'s
@@ -71,6 +78,7 @@ export type {
   RouteSummary,
   CatalogRoute,
   CatalogPattern,
+  CatalogLeg,
   RouteNetwork,
   CatalogStop,
   RouteNetworkGroup,

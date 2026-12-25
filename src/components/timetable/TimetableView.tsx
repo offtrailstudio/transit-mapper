@@ -2,8 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useMapData } from "../../context/MapDataContext";
+import { useRefinedRoutes } from "../../context/RefinedRoutesContext";
 import { useSimMode } from "../../context/SimModeContext";
 import { useFocusRoute } from "../../hooks/useFocusRoute";
+import { followsRoads } from "../../lib/refinedLegs";
+import { DEFAULT_DEPARTURE } from "../../lib/roadRouting";
 import { buildRouteTimetable, secondsToClock, stopIndexAt, tripDepartures } from "../../lib/timetable";
 import { RoutePicker } from "./RoutePicker";
 
@@ -41,18 +44,30 @@ export function TimetableView() {
   // Re-renders a few times a second while the sim plays, moving the live markers.
   const { displaySeconds, viewMode } = useSimMode();
   const { state } = useMapData();
+  const { legs, statusOf, retry } = useRefinedRoutes();
   const routes = state.data.routes;
   const active = viewMode === "timetable";
 
   // Anchor the window near the current sim time (rounded to the half hour) so the
   // live highlight is visible as soon as the timetable opens; still adjustable.
-  const [firstDeparture, setFirstDeparture] = useState(() => Math.max(0, Math.floor(displaySeconds / 1800) * 1800));
+  const [openedAt] = useState(() => Math.max(0, Math.floor(displaySeconds / 1800) * 1800));
+  const [pickedDeparture, setPickedDeparture] = useState<number | null>(null);
 
   // Shared with Follow, so switching between the two keeps the same route.
   const selected = useFocusRoute();
+
+  // Road drive times are for one departure time, so the grid starts there rather
+  // than printing 10 AM traffic under a midnight trip.
+  const roadDeparture =
+    selected && followsRoads(selected)
+      ? parseClock((state.data.departure ?? DEFAULT_DEPARTURE).time)
+      : null;
+  const status = selected && statusOf(selected.id);
+  const firstDeparture = pickedDeparture ?? roadDeparture ?? openedAt;
+
   const timetable = useMemo(
-    () => (selected ? buildRouteTimetable(state.data, selected) : null),
-    [state.data, selected]
+    () => (selected ? buildRouteTimetable(state.data, selected, legs.get(selected.id)) : null),
+    [state.data, selected, legs]
   );
 
   const departures = useMemo(() => {
@@ -112,6 +127,16 @@ export function TimetableView() {
                 </span>
                 <span aria-hidden>·</span>
                 <span>Full trip {durationLabel(timetable.tripSeconds)}</span>
+                {/* Until the road answers, these are average-speed times and shouldn't pass for the real ones. */}
+                {status?.kind === "loading" && <span>Average speed for now, finding the roads…</span>}
+                {status?.kind === "error" && (
+                  <span role="alert" className="text-red-600 dark:text-red-400">
+                    Average speed only. {status.message}{" "}
+                    <button type="button" onClick={retry} className="font-medium underline">
+                      Try again
+                    </button>
+                  </span>
+                )}
                 {timetable.headwaySec > 0 && (
                   <label className="ml-auto flex items-center gap-2">
                     <span className="text-neutral-500">First departure</span>
@@ -121,7 +146,7 @@ export function TimetableView() {
                       onChange={(e) => {
                         const parsed = parseClock(e.target.value);
                         if (parsed !== null) {
-                          setFirstDeparture(parsed);
+                          setPickedDeparture(parsed);
                         }
                       }}
                       className="rounded-md border border-neutral-200 bg-white px-2 py-1 text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"

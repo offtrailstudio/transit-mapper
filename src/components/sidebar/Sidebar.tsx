@@ -5,6 +5,7 @@ import { usePrintMode } from "../../context/PrintModeContext";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 import { PrintPanel } from "../print/PrintPanel";
 import { AddRouteButton } from "./AddLineButton";
+import { DepartureControl } from "./DepartureControl";
 import { RouteList } from "./LineList";
 import { MapNameRow } from "./MapNameRow";
 import { UnassignedStations } from "./UnassignedStations";
@@ -24,6 +25,8 @@ function SidebarBody({ withTitle = false }: { withTitle?: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
       {/* On mobile the title lives in the top bar; the desktop column shows it here. */}
       {withTitle && <MapNameRow />}
+
+      <DepartureControl />
 
       <div>
         <h2 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">

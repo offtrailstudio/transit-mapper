@@ -3,7 +3,17 @@ import { DEFAULT_ROUTE_TYPE, defaultHeadwayForRouteType, defaultRouteTypes } fro
 import { primaryStopIds, updatePrimaryStopIds } from "./lines";
 import { normalizeMapData } from "./migrate";
 import { ResolvedRoute } from "./presets/catalog";
-import { EMPTY_MAP_DATA, LabelOverride, Route, RouteType, Stop, TransitMapData } from "./types";
+import {
+  Departure,
+  EMPTY_MAP_DATA,
+  LabelOverride,
+  MapDetail,
+  PublishedLeg,
+  Route,
+  RouteType,
+  Stop,
+  TransitMapData,
+} from "./types";
 
 export type EditorState = {
   data: TransitMapData;
@@ -35,6 +45,9 @@ export type Action =
   | { type: "SET_ROUTE_TYPE"; routeId: string; routeType: RouteType }
   | { type: "SET_ROUTE_HEADWAY"; routeId: string; headwayMin: number }
   | { type: "SET_ROUTE_TYPE_SPEED"; routeType: RouteType; speedKmh: number }
+  | { type: "SET_ROUTE_DWELL"; routeId: string; dwellSec: number }
+  | { type: "SET_DETAIL"; detail: MapDetail }
+  | { type: "SET_DEPARTURE"; departure: Departure }
   | { type: "SET_LABEL_OVERRIDE"; stopId: string; override: LabelOverride }
   | { type: "CLEAR_LABEL_OVERRIDE"; stopId: string }
   | { type: "CLEAR_ALL_LABEL_OVERRIDES" };
@@ -103,6 +116,9 @@ export function mapReducer(state: EditorState, action: Action): EditorState {
         newStops.push(newStop);
         return newStop.id;
       });
+      const legs = action.route.legs?.map(
+        (leg, i): PublishedLeg => ({ ...leg, fromStopId: stopIds[i], toStopId: stopIds[i + 1] })
+      );
       const routeType = action.route.routeType ?? DEFAULT_ROUTE_TYPE;
       const newRoute: Route = {
         id: createId(),
@@ -110,7 +126,7 @@ export function mapReducer(state: EditorState, action: Action): EditorState {
         routeColor: action.route.color ?? nextRouteColor(state.data.routes.length),
         routeType,
         headwayMin: defaultHeadwayForRouteType(routeType),
-        patterns: [{ id: createId(), stopIds }],
+        patterns: [{ id: createId(), stopIds, ...(legs ? { legs } : {}) }],
       };
       return {
         data: {
@@ -285,6 +301,22 @@ export function mapReducer(state: EditorState, action: Action): EditorState {
         headwayMin: action.headwayMin,
       }));
       return { ...state, data: { ...state.data, routes } };
+    }
+
+    case "SET_ROUTE_DWELL": {
+      const routes = updateRoute(state.data.routes, action.routeId, (route) => ({
+        ...route,
+        dwellSec: action.dwellSec,
+      }));
+      return { ...state, data: { ...state.data, routes } };
+    }
+
+    case "SET_DETAIL": {
+      return { ...state, data: { ...state.data, detail: action.detail } };
+    }
+
+    case "SET_DEPARTURE": {
+      return { ...state, data: { ...state.data, departure: action.departure } };
     }
 
     case "SET_ROUTE_TYPE_SPEED": {

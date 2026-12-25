@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useMapData } from "../context/MapDataContext";
+import { useRefinedRoutes } from "../context/RefinedRoutesContext";
 import { useSimMode } from "../context/SimModeContext";
 import { buildFollowTimeline, followDwellSeconds, FollowTimeline } from "../lib/followAlong";
 import { buildRouteScheduleFor, RouteSchedule } from "../lib/simulation";
@@ -24,6 +25,7 @@ export type FollowRun = {
  */
 export function useFollowRun(): FollowRun | null {
   const { state } = useMapData();
+  const { legs } = useRefinedRoutes();
   const { viewMode, multiplier } = useSimMode();
   const route = useFocusRoute();
   const following = viewMode === "follow";
@@ -32,7 +34,7 @@ export function useFollowRun(): FollowRun | null {
     // A hidden route is out of the simulation entirely, so there's no vehicle to
     // ride — following one would glide a lone dot across an empty basemap.
     if (!following || !route || route.hidden) return null;
-    const schedule = buildRouteScheduleFor(state.data, route.id);
+    const schedule = buildRouteScheduleFor(state.data, route.id, legs);
     if (!schedule) return null;
     // Rebuilt when the speed changes so each hold stays a fixed wall-clock beat. That
     // re-maps elapsed time onto a longer run, so the vehicle steps once on a
@@ -48,5 +50,5 @@ export function useFollowRun(): FollowRun | null {
       timeline,
       stopNames: timeline.stopIds.map((id) => namesById.get(id) || "Unnamed stop"),
     };
-  }, [state.data, following, route, multiplier]);
+  }, [state.data, legs, following, route, multiplier]);
 }

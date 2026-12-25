@@ -134,6 +134,36 @@ map. Both mounts drop their menu downward and right-aligned. The follow banner
 deliberately does **not** name the route (the picker beside it already does);
 it shows the colour dot, `Stop n of N`, and the held/approached stop.
 
+## Refined mode: real roads, tracks and times
+
+`TransitMapData.detail` is `concept` (absent = this) or `refined`, switched by
+`DetailToggle` beside the view menu. **It only changes the drawing** (octilinear
+sketch or real path) and is hidden on the timetable. Times are the refined ones in
+both. Each stop-to-stop hop gets a **`RefinedLeg`** (path, metres, moving seconds,
+dwell), from one of two sources:
+
+- **Roads (`bus`, which also means a van)**: `roadRouting.ts` asks Mapbox
+  Directions for the whole stop sequence in one request (split past 25 stops), with
+  `depart_at` set to the next Wednesday, Saturday or Sunday at the map's departure
+  time, so times reflect typical traffic for that hour. It is a *car's* time;
+  `route.dwellSec` adds boarding at each intermediate stop.
+- **Published track (every other type)**: the GTFS importer attaches `legs` to a
+  route's primary pattern: the median-length trip's real stop times, plus its
+  `shapes.txt` path cut at each stop. `publishedLegs()` matches legs by **stop id**,
+  so reordering can't pair a time with the wrong hop; skipping a stop joins legs
+  into an express, and any route on the map can borrow another's track.
+
+A hop with neither falls back to the concept line at an average speed, and `RefinedRoutePanel` says so.
+
+- **`RefinedRoutesProvider` resolves legs once** for the line, vehicles, follow run,
+  timetable and geographic print, so they can't disagree. On a concept map the legs
+  come without `path`; consumers pass them on unconditionally and never check the
+  mode. So every map with a visible bus route spends one lookup per route when opened.
+- **Routing results are never persisted.** They live in the provider's memory, keyed
+  by stops + departure. Mapbox's terms on storing Directions results haven't been
+  checked; published GTFS legs are open data and do travel in the map file.
+- `RouteSchedule.hopSeconds` replaced `speedMps`: a real route has no single speed.
+
 ## Adding routes: the `RouteSource` seam (the "Add a route" picker)
 
 The picker (`src/components/sidebar/AddRouteModal.tsx`) is **search-first** and
