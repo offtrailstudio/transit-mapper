@@ -80,7 +80,7 @@ export {
   STATION_RADIUS_PX,
 } from "./lib/exportGeometry";
 export type { ExportLayout, GeoBounds, LayoutMode, PrintSize, PrintSizeId } from "./lib/exportGeometry";
-export { buildExportSvg, buildPreviewSvg } from "./lib/exportSvg";
+export { buildCardSvg, buildExportSvg, buildPreviewSvg } from "./lib/exportSvg";
 
 // --- Real networks: search them, add their routes ---
 // A `RouteSource` answers searches from a catalog, or from a live feed index

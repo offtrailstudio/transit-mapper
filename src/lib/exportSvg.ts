@@ -2,6 +2,7 @@ import {
   EXPORT_LINE_WIDTH_PX,
   EXPORT_MARGIN_PX,
   ExportLayout,
+  ExportStation,
   LEGEND_FONT_SIZE_PX,
   LEGEND_HEADING_FONT_SIZE_PX,
   LEGEND_SWATCH_GAP_PX,
@@ -9,7 +10,7 @@ import {
   STATION_RADIUS_PX,
   STATION_STROKE_WIDTH_PX,
 } from "./exportGeometry";
-import { EXPORT_FONT_STACK as FONT_STACK } from "./textMeasure";
+import { defaultTextMeasurer, EXPORT_FONT_STACK as FONT_STACK } from "./textMeasure";
 
 const BACKGROUND = "#ffffff";
 const STATION_FILL = "#ffffff";
@@ -206,5 +207,50 @@ export function buildPreviewSvg(layout: ExportLayout): string {
 ${backgroundElement(layout)}
 ${lineElements(layout)}
 ${stationElements(layout, false)}
+</svg>`;
+}
+
+/** Every corner of a station's printed name, turned about its anchor the way it's drawn. */
+function labelCorners(station: ExportStation, fontSizePx: number): [number, number][] {
+  if (station.labelHidden) return [];
+  const width = defaultTextMeasurer()(station.name, { fontSizePx, fontWeight: 600 });
+  const anchor = station.textAnchor ?? "start";
+  const left = anchor === "start" ? 0 : anchor === "end" ? -width : -width / 2;
+  const half = fontSizePx / 2;
+  const turn = ((station.rotate ?? 0) * Math.PI) / 180;
+  return [
+    [left, -half],
+    [left + width, -half],
+    [left, half],
+    [left + width, half],
+  ].map(([x, y]) => [
+    station.labelX + x * Math.cos(turn) - y * Math.sin(turn),
+    station.labelY + x * Math.sin(turn) + y * Math.cos(turn),
+  ]);
+}
+
+/**
+ * The map with its stop names and nothing else, cropped to what's drawn: for a
+ * card or a chat, where there's room to read names but not for a printed sheet's
+ * margins, title and footer. Ask for a big `labelFontSizePx` when it'll be shown
+ * small.
+ */
+export function buildCardSvg(layout: ExportLayout): string {
+  const points = [
+    ...layout.lines.flatMap((line) => line.points),
+    ...layout.stations.flatMap((station): [number, number][] => [
+      [station.x, station.y],
+      ...labelCorners(station, layout.labelFontSizePx),
+    ]),
+  ];
+  if (points.length === 0) return "";
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const pad = EXPORT_LINE_WIDTH_PX * 1.5;
+  const [x, y] = [Math.min(...xs) - pad, Math.min(...ys) - pad];
+  const box = [x, y, Math.max(...xs) + pad - x, Math.max(...ys) + pad - y].map((n) => n.toFixed(0));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(" ")}" preserveAspectRatio="xMidYMid meet">
+${lineElements(layout)}
+${stationElements(layout, true)}
 </svg>`;
 }

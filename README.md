@@ -71,6 +71,7 @@ import { buildExportSvg, computeExportLayout } from "@offtrailstudio/transit-map
 const svg = buildExportSvg(computeExportLayout(map, "18x24", "schematic"));
 ```
 
+`buildCardSvg` gives the same map cropped to its stops and names, for a card or a chat.
 `"schematic"` straightens the map; `"geographic"` keeps stops in place, with
 straight lines unless you pass `legs`.
 
