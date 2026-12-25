@@ -81,6 +81,10 @@ export {
 } from "./lib/exportGeometry";
 export type { ExportLayout, GeoBounds, LayoutMode, PrintSize, PrintSizeId } from "./lib/exportGeometry";
 export { buildCardSvg, buildExportSvg, buildPreviewSvg } from "./lib/exportSvg";
+// Rivers and shores for a schematic map: fetch what's inside `waterBounds(map)` from
+// wherever you keep it, and pass it to `computeExportLayout` as `water`.
+export { waterBounds } from "./lib/diagram/water";
+export type { WaterFeatures } from "./lib/diagram/water";
 
 // --- Real networks: search them, add their routes ---
 // A `RouteSource` answers searches from a catalog, or from a live feed index
