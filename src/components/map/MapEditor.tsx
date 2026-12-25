@@ -9,6 +9,7 @@ import { usePinMode } from "../../context/PinModeContext";
 import { useSimMode } from "../../context/SimModeContext";
 import { useColorScheme } from "../../hooks/useColorScheme";
 import { FollowCamera } from "./FollowCamera";
+import { FrameMap } from "./FrameMap";
 import { RoutesLayer } from "./LinesLayer";
 import { StationPopup } from "./StationPopup";
 import { StationsLayer } from "./StationsLayer";
@@ -72,6 +73,7 @@ export function MapEditor() {
       onClick={handleClick}
       cursor={pinRouteId ? "crosshair" : "grab"}
     >
+      <FrameMap />
       <RoutesLayer />
       <StationsLayer onSelectStation={setSelectedStationId} />
       {/* Always mounted: the simulation is never off, only paused. */}
