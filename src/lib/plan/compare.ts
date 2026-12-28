@@ -96,13 +96,24 @@ export function comparePlans(
   const rule = { ...DEFAULT_CONNECTION, ...options.connection };
 
   const lines = lineChanges(old, now);
-  const touched = new Set(lines.map((line) => line.routeId));
+  // A line that lists its departures on one side only can't be counted: its trips would all look new, or gone.
+  const unlisted = lines.filter(({ routeId }) =>
+    [routeIn(old, routeId), routeIn(now, routeId)].some((route) => route && !route.trips)
+  );
+  const skipped = new Set(unlisted.map((line) => line.routeId));
+  const counted = (s: Side): Side => ({
+    ...s,
+    plan: { ...s.plan, routes: s.plan.routes.filter((route) => !skipped.has(route.id)) },
+  });
+  const [oldCounted, nowCounted] = [counted(old), counted(now)];
+  const countable = lines.filter((line) => !skipped.has(line.routeId));
+  const touched = new Set(countable.map((line) => line.routeId));
   return {
     lines,
-    stops: stopChanges(old, now, touched),
-    vehicles: vehicleChanges(old, now, lines, (options.layoverMinutes ?? 0) * 60),
-    connections: connectionChanges(old, now, rule, touched),
-    unknown: unknowns(lines, now, touched),
+    stops: stopChanges(oldCounted, nowCounted, touched),
+    vehicles: vehicleChanges(oldCounted, nowCounted, countable, (options.layoverMinutes ?? 0) * 60),
+    connections: connectionChanges(oldCounted, nowCounted, rule, touched),
+    unknown: unknowns(lines, unlisted),
   };
 }
 
@@ -317,15 +328,16 @@ function pairUp(
 
 // --- Limits ---
 
-function unknowns(lines: LineChange[], now: Side, touched: ReadonlySet<string>): string[] {
+function unknowns(lines: LineChange[], unlisted: LineChange[]): string[] {
   if (lines.length === 0) return [];
-  const unlisted = now.plan.routes.filter((route) => touched.has(route.id) && !route.trips).map((route) => route.name);
   return [
     "How many people ride any of these trips. There are no rider counts in a plan, so a change that looks small here could matter most.",
     "Whether vehicles run to time. Connections are counted from the timetable.",
     "What drivers are paid. Service hours leave out breaks, set-up and running empty, so the real figure is higher.",
     ...(unlisted.length
-      ? [`Connections, stops and vehicles for ${unlisted.join(" and ")}, which has no listed departures.`]
+      ? [
+          `What happens to connections, stops and vehicles on ${unlisted.map((line) => line.name).join(" and ")}. That needs its departures listed both before and after.`,
+        ]
       : []),
   ];
 }

@@ -105,7 +105,14 @@ describe("comparePlans", () => {
     const { lines, stops, vehicles, unknown } = compare(before, { change: "set_frequency", line: "Shuttle", minutes: 30 });
     expect(lines[0]).toMatchObject({ headwayMin: { before: 60, after: 30 }, days: [], tripMinutes: { before: 10, after: 10 } });
     expect([stops, vehicles]).toEqual([[], []]);
-    expect(unknown.join(" ")).toMatch(/no rider counts.*Connections, stops and vehicles for Shuttle/);
+    expect(unknown.join(" ")).toMatch(/no rider counts.*connections, stops and vehicles on Shuttle/);
+  });
+
+  it("doesn't call a stop new because its line has only now listed its departures", () => {
+    const before = plan({ name: "Shuttle", stops: [HALL, STATION], headwayMin: 60 }, BACK);
+    const { lines, stops, vehicles } = compare(before, { change: "set_hours", line: "Shuttle", first: "09:00", last: "11:00" });
+    expect(lines[0].days).toHaveLength(3);
+    expect([stops, vehicles]).toEqual([[], []]);
   });
 
   it("has nothing to say about two plans that are the same", () => {
