@@ -383,9 +383,6 @@ function moveStop(plan: TransitMapData, change: Extract<PlanChange, { change: "m
 /** Adds a line to a plan, meeting the lines it shares a stop with. Throws a `Refusal` if it can't be drawn. */
 export function addLine(plan: TransitMapData, line: NewLine): { plan: TransitMapData; route: Route } {
   if (line.stops.length < 2) refuse(`${line.name} needs at least two stops.`);
-  if (plan.routes.some((route) => route.name.trim().toLowerCase() === line.name.trim().toLowerCase())) {
-    refuse(`There's already a line called ${line.name}.`);
-  }
   const placed = placeStops(plan, line.stops);
   const taken = new Set(plan.routes.map((route) => route.id));
   const id = freshId("r", taken, plan.routes.length + 1);
@@ -429,6 +426,9 @@ function readTrip(line: NewLine, trip: NewTrip, pattern: StopPattern, id: string
 }
 
 function addLineStep(plan: TransitMapData, line: NewLine): Step {
+  if (plan.routes.some((route) => route.name.trim().toLowerCase() === line.name.trim().toLowerCase())) {
+    refuse(`There's already a line called ${line.name}.`);
+  }
   const added = addLine(plan, line);
   const departures = added.route.trips
     ? count(added.route.trips.length, "departure")
@@ -862,7 +862,7 @@ function setDays(plan: TransitMapData, change: Extract<PlanChange, { change: "se
   return {
     plan: replaceRoute(plan, withTrips(line, next)),
     said: [
-      ...added.map((day) => `${line.name} now runs on ${DAY_NAMES[day]}, with the ${DAY_NAMES[likeFor(day)]} timetable.`),
+      ...added.map((day) => `${line.name} now runs on ${DAY_NAMES[day]}, with the ${DAY_NAMES[likeFor(day)].replace(/s$/, "")} timetable.`),
       ...(dropped.length ? [`${line.name} no longer runs on ${onDays(dropped)}.`] : []),
     ].join(" "),
   };

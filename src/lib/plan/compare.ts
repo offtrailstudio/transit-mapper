@@ -57,7 +57,7 @@ export type ConnectionChange = {
   lost: ChangedConnection[];
 };
 
-/** One trip whose connection changed, at the time it has after the change (or had, if it's gone). */
+/** One trip whose connection changed, where and when it changes now, or did if there's nothing to wait for any more. */
 export type ChangedConnection = {
   stop: string;
   timeSec: number;
@@ -273,9 +273,13 @@ function connectionChanges(
     const gained = pairs.flatMap(([a, b]) =>
       b?.made && !a?.made ? [describe(now, b, { before: a?.waitMin ?? null, after: b.waitMin })] : []
     );
-    const lost = pairs.flatMap(([a, b]) =>
-      a?.made && !b?.made ? [describe(b ? now : old, b ?? a, { before: a.waitMin, after: b?.waitMin ?? null })] : []
-    );
+    // With nothing left to wait for, where the change used to be made is the place that means something.
+    const lost = pairs.flatMap(([a, b]) => {
+      if (!a?.made || b?.made) return [];
+      return b && b.waitMin !== null
+        ? [describe(now, b, { before: a.waitMin, after: b.waitMin })]
+        : [describe(old, a, { before: a.waitMin, after: null })];
+    });
     if (gained.length === 0 && lost.length === 0) return [];
     const tally = (side: ConnectingTrip[]) => ({ made: side.filter((trip) => trip.made).length, of: side.length });
     return [

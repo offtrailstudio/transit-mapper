@@ -29,6 +29,12 @@ function sharedStops(before: Stop[], after: Stop[]): [number, number][] {
   return pairs;
 }
 
+const isPlace = (a: Stop, b: Stop) => a.lng === b.lng && a.lat === b.lat;
+
+/** Whether the hop from each stop to the next is over the same ground. */
+const isSame = (before: Stop[], i: number, after: Stop[], j: number) =>
+  isPlace(before[i], after[j]) && isPlace(before[i + 1], after[j + 1]);
+
 /** Estimated seconds from the first stop to each one, boarding at every stop on the way. */
 function estimate(stops: Stop[], travel: TravelTime, boardingSec: number): number[] {
   const at = [0];
@@ -87,6 +93,11 @@ export function retimeTrip(
 
     const [nextOld, nextNew] = shared[k + 1] ?? [null, after.length - 1];
     if (nextNew === newAt) break;
+    if (nextOld === oldAt + 1 && nextNew === newAt + 1 && isSame(before, oldAt, after, newAt)) {
+      // An untouched hop keeps its time, and spends no lookup.
+      clock += times[nextOld].arrivalSec - times[oldAt].departureSec;
+      continue;
+    }
     const newPart = estimate(after.slice(newAt, nextNew + 1), travel, boardingSec);
     const newTotal = newPart[newPart.length - 1];
     let total = newTotal;

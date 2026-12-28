@@ -76,6 +76,13 @@ describe("comparePlans", () => {
     });
   });
 
+  it("says where a connection used to be made when nothing is left to make it with", () => {
+    const { connections } = compare(plan(TRAIN, OUT), { change: "remove_departure", line: "Train", departure: "08:30" });
+    expect(connections[0].lost).toEqual([{ stop: "Platform", timeSec: 34800, waitMin: { before: 10, after: 70 } }]);
+    const none = compare(plan(TRAIN, OUT), { change: "remove_line", line: "Train" });
+    expect(none.connections[0]).toMatchObject({ after: { made: 0, of: 0 }, lost: [{ stop: "Platform", timeSec: 34800, waitMin: { after: null } }] });
+  });
+
   it("doesn't count changing to a bus going back the way you came", () => {
     const { connections } = compare(plan(OUT, BACK), { change: "move_departure", line: "Back", departure: "08:55", to: "09:00" });
     expect(connections).toEqual([]);

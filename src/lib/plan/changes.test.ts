@@ -201,7 +201,7 @@ describe("times", () => {
     const { plan, done } = change(town(), { change: "set_days", line: "Bus", days: ["saturday", "sunday"] });
     expect(timetable(plan, "Bus", "sunday")).toEqual(["08:00 08:10 08:20"]);
     expect(timetable(plan, "Bus")).toEqual([]);
-    expect(done[0]).toBe("Bus now runs on Sundays, with the Saturdays timetable. Bus no longer runs on weekdays.");
+    expect(done[0]).toBe("Bus now runs on Sundays, with the Saturday timetable. Bus no longer runs on weekdays.");
   });
 
   it("lists departures for a line that only had a frequency, once it knows the hours", () => {
