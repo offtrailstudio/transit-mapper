@@ -1,8 +1,8 @@
 import type { TextMeasurer } from "../textMeasure";
 import type { TransitMapData } from "../types";
-import { arrangeBands } from "./bands";
-import { breakName, LABEL_WEIGHT, placeLabels, type Box, type PlacedLabel } from "./labels";
-import { BAND_SHARE, HOP, LatticeLayout, layoutOnLattice, type Point } from "./lattice";
+import { arrangeBands, type Slots } from "./bands";
+import { breakName, LABEL_WEIGHT, placeLabels, type Box, type Hub, type PlacedLabel } from "./labels";
+import { BAND_SHARE, HOP, LatticeLayout, layoutOnLattice, hopPoints, pointToSegment, segmentsCross, type Point } from "./lattice";
 import { buildNetwork, Network } from "./network";
 import { DrawnLine, drawLines, flatten } from "./paths";
 import { DiagramWater, drawWater, WaterFeatures } from "./water";
@@ -21,6 +21,8 @@ export type DiagramStop = {
   at: Point;
   label: PlacedLabel | null;
   hidden: boolean;
+  /** Where so many lines meet that their dots would tangle: one big dot instead. */
+  hub: Hub | null;
 };
 
 export type Diagram = {
@@ -39,13 +41,23 @@ export type Diagram = {
   water: DiagramWater | null;
   /** Names that touch a line or each other because there was no clear place left. */
   clashes: number;
+  /** Names set far from their own stop, or nearer another. */
+  astray: number;
 };
 
 /** Sizes as a share of one stop-to-stop hop, while the map is big enough to need them. */
 const LINE_SHARE = BAND_SHARE * 0.94;
+/** Lines that never run side by side have room to be bolder. */
+const BOLDER = [1, 1.6, 1.2];
 const FONT_SHARE = 0.31;
+/** On a big map a hop is small, so names take up as much of it as they can. */
+const LARGEST_FONT_SHARE = 0.44;
 /** Below this share of a hop, smaller type buys nothing and only gets hard to read. */
 const MIN_FONT_SHARE = 0.15;
+/** What drawing one line across another costs, against the layout's own costs. */
+const CROSSED = 4;
+/** What a step down in type size costs, in names that sit badly. */
+const SHRINK = 1.6;
 const DOT_SHARE = 0.31;
 
 export type DiagramSpace = {
@@ -61,7 +73,7 @@ export type DiagramSpace = {
 type Prepared = {
   network: Network;
   layout: LatticeLayout;
-  slots: ReturnType<typeof arrangeBands>;
+  slots: Slots;
   water: { features: WaterFeatures; drawn: DiagramWater } | null;
 };
 
@@ -79,21 +91,41 @@ function prepare(data: TransitMapData, measure: TextMeasurer, aspect: number): P
   );
   // On a level run names go above and below in turn, so two hops share one name's width.
   const levelHop = (a: number, b: number) => Math.max(1, (widths[a] + widths[b]) / 4 + 0.22);
+  // Two layouts that cost the same can look very different once the lines are drawn, so
+  // a map small enough to be quick gets several tries.
   const attempts = network.nodes.length > 50 ? 1 : network.nodes.length > 20 ? 2 : 4;
-  let best: ReturnType<typeof layoutOnLattice> | null = null;
+  let best: Pick<Prepared, "layout" | "slots"> | null = null;
   let bestScore = Infinity;
   for (let seed = 1; seed <= attempts; seed++) {
-    const candidate = layoutOnLattice(network, { seed, levelHop });
-    const score = candidate.cost * (1 + 0.15 * Math.max(0, shapeOf(candidate.positions) / aspect - 1));
+    const layout = layoutOnLattice(network, { seed, levelHop });
+    const slots = arrangeBands(network, layout);
+    const shape = 1 + 0.15 * Math.max(0, shapeOf(layout.positions) / aspect - 1);
+    const score = layout.cost * shape + (attempts > 1 ? crossingsIn(network, layout, slots) * CROSSED : 0);
     if (score < bestScore) {
-      best = candidate;
+      best = { layout, slots };
       bestScore = score;
     }
   }
-  const layout = best!;
-  const result: Prepared = { network, layout, slots: arrangeBands(network, layout), water: null };
+  const result: Prepared = { network, ...best!, water: null };
   prepared.set(data.routes, { stops: data.stops, result });
   return result;
+}
+
+/** How often one line is drawn across another, short of the stops where they meet. */
+function crossingsIn(network: Network, layout: LatticeLayout, slots: Slots): number {
+  const lines = drawLines(network, layout, slots, { step: 1, band: BAND_SHARE * HOP, width: LINE_SHARE * HOP });
+  const paths = lines.map(({ corners }) => flatten(corners));
+  let crossings = 0;
+  paths.forEach((one, i) =>
+    paths.slice(i + 1).forEach((two) => {
+      for (let p = 1; p < one.length; p++) {
+        for (let q = 1; q < two.length; q++) {
+          if (segmentsCross(one[p - 1], one[p], two[q - 1], two[q])) crossings++;
+        }
+      }
+    })
+  );
+  return crossings;
 }
 
 /** Width over height. */
@@ -117,12 +149,47 @@ function extentOf(lines: DrawnLine[], labels: PlacedLabel[], lineWidth: number):
   return box;
 }
 
+/**
+ * A dot for each line reads well while the lines run side by side. Where they come
+ * from every direction the dots land on each other's lines, so one big dot stands
+ * for them all, stretched to reach right across the widest corridor.
+ */
+function hubAt(node: number, { network, layout, slots }: Prepared, lines: DrawnLine[], flat: Point[][], lineWidth: number, dotRadius: number): Hub | null {
+  const dots = lines.flatMap((line, l) => line.dots.filter((dot) => dot.node === node).map(({ at }) => ({ l, at })));
+  if (new Set(dots.map(({ l }) => l)).size < 3) return null;
+  const tangled = dots.some(({ l, at }, i) =>
+    dots.some(
+      (other, j) =>
+        j !== i &&
+        other.l !== l &&
+        (Math.hypot(at[0] - other.at[0], at[1] - other.at[1]) < dotRadius * 2.2 ||
+          flat[other.l].slice(1).some((p, k) => pointToSegment(at, flat[other.l][k], p) < lineWidth * 0.55))
+    )
+  );
+  if (!tangled) return null;
+  const meeting = network.edges.flatMap((edge, e) => (edge.a === node || edge.b === node ? [e] : []));
+  const wide = meeting.reduce((best, e) => (slots[e].size > slots[best].size ? e : best));
+  const { a, b } = network.edges[wide];
+  const path = hopPoints(layout.positions[a], layout.positions[b], layout.shapes[wide]);
+  const [near, next] = a === node ? [path[0], path[1]] : [path[path.length - 1], path[path.length - 2]];
+  const length = Math.hypot(next[0] - near[0], next[1] - near[1]) || 1;
+  const across: Point = [-(next[1] - near[1]) / length, (next[0] - near[0]) / length];
+  const places = dots.map(({ at }) => at[0] * across[0] + at[1] * across[1]);
+  const depths = dots.map(({ at }) => at[1] * across[0] - at[0] * across[1]);
+  const depth = (Math.min(...depths) + Math.max(...depths)) / 2;
+  const radius = Math.max(lineWidth * 0.95, Math.min(lineWidth * 1.9, (Math.max(...depths) - Math.min(...depths)) / 2 + lineWidth * 0.62));
+  const end = (place: number): Point => [place * across[0] - depth * across[1], place * across[1] + depth * across[0]];
+  const inset = Math.min((Math.max(...places) - Math.min(...places)) / 2, radius - lineWidth * 0.8);
+  return { from: end(Math.min(...places) + inset), to: end(Math.max(...places) - inset), radius };
+}
+
 function draw(
-  { network, layout, slots }: Prepared,
+  ready: Prepared,
   data: TransitMapData,
   measure: TextMeasurer,
   { hop, fontSize, lineWidth }: { hop: number; fontSize: number; lineWidth: number }
 ): Diagram {
+  const { network, layout, slots } = ready;
   const step = hop / HOP;
   const lines = drawLines(network, layout, slots, { step, band: lineWidth / 0.94, width: lineWidth });
   const dotRadius = lineWidth * DOT_SHARE;
@@ -140,7 +207,12 @@ function draw(
     level[b] += flat;
   }
   const overrideOf = (stopIds: string[]) => stopIds.map((id) => overrides[id]).find(Boolean);
-  const { labels, clashes } = placeLabels(
+  const flat = lines.map((line) => flatten(line.corners));
+  const hubs = network.nodes.map((_, n) => hubAt(n, ready, lines, flat, lineWidth, dotRadius));
+  hubs.forEach((hub, n) => {
+    if (hub) dots[n] = [hub.from, hub.to];
+  });
+  const { labels, clashes, astray } = placeLabels(
     {
       stops: network.nodes.map((node, n) => ({
         name: node.name,
@@ -148,9 +220,10 @@ function draw(
         level: level[n] >= 0,
         near: near[n],
         lines: network.lines.flatMap((line, l) => (line.nodes.includes(n) ? [l] : [])),
+        hub: hubs[n] ?? undefined,
         override: overrideOf(node.stopIds),
       })),
-      lines: lines.map((line) => flatten(line.corners)),
+      lines: flat,
       lineWidth,
       dotRadius,
       fontSize,
@@ -167,9 +240,10 @@ function draw(
       at: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
       label: labelOf.get(n) ?? null,
       hidden: overrideOf(node.stopIds)?.hidden ?? false,
+      hub: hubs[n],
     };
   });
-  return { lines, stops, lineWidth, dotRadius, fontSize, hop, water: null, extent: extentOf(lines, labels, lineWidth), clashes };
+  return { lines, stops, lineWidth, dotRadius, fontSize, hop, water: null, extent: extentOf(lines, labels, lineWidth), clashes, astray };
 }
 
 /** The same diagram, larger or smaller. */
@@ -191,7 +265,8 @@ function scaleDiagram(diagram: Diagram, by: number): Diagram {
     stops: diagram.stops.map((stop) => ({
       ...stop,
       at: point(stop.at),
-      label: stop.label && { ...stop.label, x: stop.label.x * by, top: stop.label.top * by, box: box(stop.label.box) },
+      hub: stop.hub && { from: point(stop.hub.from), to: point(stop.hub.to), radius: stop.hub.radius * by },
+      label: stop.label && { ...stop.label, x: stop.label.x * by, top: stop.label.top * by, size: stop.label.size * by, box: box(stop.label.box) },
     })),
   };
 }
@@ -209,16 +284,17 @@ export function computeDiagram(data: TransitMapData, space: DiagramSpace, measur
     return (Math.max(...places) - Math.min(...places)) / HOP + 1;
   });
   let hop = Math.min(space.width / across, space.height / down);
+  const lineShare = LINE_SHARE * (BOLDER[Math.max(...ready.slots.map((slot) => slot.size))] ?? 1);
 
   /** The whole diagram at the largest size that fits, with type a given share of a hop. */
   const sized = (share: number, scale: number): Diagram => {
-    const largestFont = space.maxFontSize * (share / FONT_SHARE);
+    const largestFont = space.maxFontSize * Math.min(1, share / FONT_SHARE);
     // Below its largest line and type, everything on a diagram grows together.
-    const inProportion = (at: number) => at * LINE_SHARE <= space.maxLineWidth && at * share <= largestFont;
+    const inProportion = (at: number) => at * lineShare <= space.maxLineWidth && at * share <= largestFont;
     for (let round = 0; ; round++) {
       const drawn = draw(ready, data, measure, {
         hop,
-        lineWidth: Math.min(hop * LINE_SHARE, space.maxLineWidth),
+        lineWidth: Math.min(hop * lineShare, space.maxLineWidth),
         fontSize: Math.min(hop * share, largestFont) * scale,
       });
       const { minX, minY, maxX, maxY } = drawn.extent;
@@ -232,13 +308,15 @@ export function computeDiagram(data: TransitMapData, space: DiagramSpace, measur
   };
 
   // The largest type that leaves every name clear.
-  let best = { diagram: sized(FONT_SHARE, 1), share: FONT_SHARE };
-  for (let share = FONT_SHARE * 0.88, worse = 0; best.diagram.clashes > 0 && share >= MIN_FONT_SHARE && worse < 3; share *= 0.88) {
+  const from = Math.max(FONT_SHARE, Math.min(LARGEST_FONT_SHARE, (space.maxFontSize * 0.55) / hop));
+  // Each step smaller has to earn itself in names that sit better.
+  const flaws = ({ clashes, astray }: Diagram, steps: number) => clashes * 4 + astray + steps * SHRINK;
+  const first = sized(from, 1);
+  let best = { diagram: first, share: from, flaws: flaws(first, 0) };
+  for (let share = from * 0.88, steps = 1; best.flaws > steps * SHRINK && share >= MIN_FONT_SHARE; share *= 0.88, steps++) {
     const diagram = sized(share, 1);
-    if (diagram.clashes < best.diagram.clashes) {
-      best = { diagram, share };
-      worse = 0;
-    } else worse++;
+    const found = flaws(diagram, steps);
+    if (found < best.flaws) best = { diagram, share, flaws: found };
   }
   const scale = space.textScale ?? 1;
   const diagram = scale === 1 ? best.diagram : sized(best.share, scale);

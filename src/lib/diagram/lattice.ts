@@ -185,7 +185,7 @@ function hopTargets({ nodes, edges }: Network): number[] {
     around[b].push({ node: a, edge, length: lengths[edge] });
   });
   return edges.map(({ a, b, lines }, e) => {
-    const wide = 1 + Math.max(0, lines.length - 3) * BAND_SHARE;
+    const wide = 1 + (Math.max(0, lines.length - 3) + Math.max(0, lines.length - 4)) * BAND_SHARE;
     const reached = new Map([[a, { hops: 0, length: 0 }]]);
     const queue = [a];
     for (let at = queue.shift(); at !== undefined && !reached.has(b); at = queue.shift()) {
@@ -329,7 +329,7 @@ export function layoutOnLattice(network: Network, options: LatticeOptions = {}):
     const stretch = length / HOP / target - 1;
     const off = 1 - (dx * bearing[e][0] + dy * bearing[e][1]) / span;
     return (
-      (stretch > 0 ? COST.long : COST.short) * stretch * stretch +
+      (stretch > 0 ? COST.long : COST.short * (1 + Math.max(0, edges[e].lines.length - 4))) * stretch * stretch +
       COST.bearing * bearingWeight[e] * off * (1 + off) +
       (path.length - 2) * COST.turnBetween
     );
@@ -382,6 +382,8 @@ export function layoutOnLattice(network: Network, options: LatticeOptions = {}):
   edges.forEach((_, e) => redraw(e));
 
   const marks = new Int32Array(edges.length);
+  const widest = CLEARANCE * HOP + 2 * Math.max(0, ...halfBand);
+  const close = new Int32Array(edges.length);
   let mark = 0;
   /** Everything that can change when these stops move together. */
   const costAround = (moved: number[], stretched: number[], touched: number[], ends: number[]) => {
@@ -394,9 +396,28 @@ export function layoutOnLattice(network: Network, options: LatticeOptions = {}):
     mark += 2;
     for (const e of touched) marks[e] = mark;
     for (const e of stretched) marks[e] = mark + 1;
+    // Most hops are nowhere near the ones that moved. Rule those out once, together.
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const e of touched) {
+      const p = e * 4;
+      if (boxes[p] < minX) minX = boxes[p];
+      if (boxes[p + 1] < minY) minY = boxes[p + 1];
+      if (boxes[p + 2] > maxX) maxX = boxes[p + 2];
+      if (boxes[p + 3] > maxY) maxY = boxes[p + 3];
+    }
+    let count = 0;
+    for (let f = 0; f < edges.length; f++) {
+      const q = f * 4;
+      if (boxes[q] - maxX >= widest || minX - boxes[q + 2] >= widest || boxes[q + 1] - maxY >= widest || minY - boxes[q + 3] >= widest) continue;
+      close[count++] = f;
+    }
     for (const e of touched) {
       const rigid = marks[e] === mark;
-      for (let f = 0; f < edges.length; f++) {
+      for (let k = 0; k < count; k++) {
+        const f = close[k];
         if (f === e || (rigid && marks[f] >= mark) || (!rigid && marks[f] === mark + 1 && f < e)) continue;
         cost += pairCost(e, f);
       }

@@ -4,11 +4,12 @@ import { buildCardSvg, buildExportSvg } from "../exportSvg";
 import type { TransitMapData } from "../types";
 import { segmentNearBox, type Box } from "./labels";
 import type { Point } from "./lattice";
-import { segmentsCross } from "./lattice";
+import { pointToSegment, segmentsCross } from "./lattice";
 import { buildNetwork } from "./network";
+import { difference, GROUNDS, groundFor, legibility } from "./ground";
 import { flatten } from "./paths";
 import type { DiagramSheet } from "./sheet";
-import { bayArea, hudson, kingstonVan, redHookVan } from "./testMaps";
+import { bayArea, busHub, hudson, kingstonVan, redHookVan } from "./testMaps";
 import type { WaterFeatures } from "./water";
 
 const sheetOf = (data: TransitMapData, water?: WaterFeatures): DiagramSheet =>
@@ -28,6 +29,7 @@ const maps: [string, () => TransitMapData, WaterFeatures?][] = [
   ["the Kingston van", kingstonVan, hudson],
   ["the Red Hook van", redHookVan, hudson],
   ["five lines sharing corridors", bayArea],
+  ["buses from every side meeting at two stops", busHub],
 ];
 
 for (const [name, map, water] of maps) {
@@ -76,11 +78,17 @@ for (const [name, map, water] of maps) {
 
     it("spaces stops evenly", () => {
       const gaps = diagram.lines.flatMap(({ dots }) =>
-        dots.slice(1).map(({ at }, i) => Math.hypot(at[0] - dots[i].at[0], at[1] - dots[i].at[1]) / diagram.hop)
+        dots.slice(1).map(({ at, node }, i) => ({
+          gap: Math.hypot(at[0] - dots[i].at[0], at[1] - dots[i].at[1]) / diagram.hop,
+          // A hop beside a hub is as long as its corridor needs to turn in.
+          besideHub: Boolean(diagram.stops[node].hub || diagram.stops[dots[i].node].hub),
+        }))
       );
-      const even = gaps.filter((gap) => gap > 0.75 && gap < 1.35).length;
-      expect(even / gaps.length).toBeGreaterThan(0.85);
-      expect(Math.min(...gaps)).toBeGreaterThan(0.6);
+      const plain = gaps.filter(({ besideHub }) => !besideHub);
+      const even = plain.filter(({ gap }) => gap > 0.75 && gap < 1.35).length;
+      expect(even / plain.length).toBeGreaterThan(0.85);
+      expect(Math.min(...gaps.map(({ gap }) => gap))).toBeGreaterThan(0.6);
+      expect(Math.max(...gaps.map(({ gap }) => gap))).toBeLessThan(4.2);
     });
 
     it("names every stop, clear of the lines and of each other", () => {
@@ -150,6 +158,75 @@ describe("lines that share a corridor", () => {
   it("don't dot a stop they run through without stopping", () => {
     // Two lines pass 12th St on their way between West Oakland and Lake Merritt.
     expect(dotsAt("n12th").map(({ routeId }) => routeId).sort()).toEqual(["r1", "r2", "r5"]);
+  });
+});
+
+describe("a stop where lines meet from every side", () => {
+  const { diagram, texts, key } = sheetOf(busHub());
+  const hubs = diagram.stops.filter(({ hub }) => hub);
+
+  it("gets one long dot in place of a tangle of small ones", () => {
+    expect(hubs.map(({ name }) => name).sort()).toEqual(["Bus Station", "Plaza"]);
+    const svg = buildExportSvg(computeExportLayout(busHub(), "18x24", "schematic"));
+    const small = diagram.lines.flatMap(({ dots }) => dots.filter(({ node }) => !diagram.stops[node].hub));
+    // Each line's small dots, and two more on its sample in the key.
+    expect(svg.match(/<circle/g)!.length).toBeLessThanOrEqual(small.length + key.length * 2);
+  });
+
+  it("covers every line that calls there", () => {
+    for (const { hub, stopIds } of hubs) {
+      const { from, to, radius } = hub!;
+      for (const { dots } of diagram.lines) {
+        for (const { node, at } of dots) {
+          if (diagram.stops[node].stopIds[0] !== stopIds[0]) continue;
+          expect(pointToSegment(at, from, to)).toBeLessThan(radius);
+        }
+      }
+    }
+  });
+
+  it("keeps names off the long dots", () => {
+    for (const { label } of diagram.stops) {
+      for (const { hub } of hubs) expect(segmentNearBox(hub!.from, hub!.to, label!.box, hub!.radius)).toBe(false);
+    }
+  });
+
+  it("isn't used where lines only run side by side", () => {
+    const trunk = sheetOf(bayArea()).diagram.stops.filter(({ stopIds }) => ["powl", "n16th", "glen"].includes(stopIds[0]));
+    expect(trunk.map(({ hub }) => hub)).toEqual([null, null, null]);
+  });
+
+  it("puts the key where nothing else is", () => {
+    const boxes = [...diagram.stops.map(({ label }) => label!.box)];
+    for (const { x, y, length } of key) {
+      expect(boxes.some((box) => x < box.maxX && x + length > box.minX && y < box.maxY && y > box.minY)).toBe(false);
+      for (const { corners } of diagram.lines) {
+        const path = flatten(corners);
+        expect(path.slice(1).some((p, i) => segmentNearBox(path[i], p, { minX: x, maxX: x + length, minY: y - 1, maxY: y + 1 }, diagram.lineWidth))).toBe(false);
+      }
+    }
+    expect(texts.some(({ text }) => text === "Red")).toBe(true);
+  });
+});
+
+describe("the colour a sheet is printed on", () => {
+  it("shows up every line of the map", () => {
+    for (const colors of [["#2F6B4F"], ["#f8c537"], ["#2a3f8f", "#125463"], ["#d62828", "#f7b801", "#2c6fb5", "#2a9d3a", "#7a3fa0"]]) {
+      expect(legibility(groundFor(colors, true), colors, true), colors.join()).toBeGreaterThan(0.1);
+    }
+  });
+
+  it("keeps names readable on land and water alike", () => {
+    for (const { ink, land, water } of GROUNDS) {
+      expect(difference(ink, land)).toBeGreaterThan(0.4);
+      expect(difference(ink, water)).toBeGreaterThan(0.4);
+    }
+  });
+
+  it("can be chosen, and runs to every edge", () => {
+    const layout = computeExportLayout(kingstonVan(), "18x24", "schematic", { ground: "night" });
+    const night = GROUNDS.find(({ id }) => id === "night")!;
+    expect(buildExportSvg(layout)).toContain(`<rect width="5400" height="7200" fill="${night.land}"/>`);
   });
 });
 

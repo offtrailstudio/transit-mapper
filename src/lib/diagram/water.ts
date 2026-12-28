@@ -344,7 +344,7 @@ export function drawWater(network: Network, layout: LatticeLayout, features: Wat
   // than the lines. Its detail goes by the size of the sheet instead.
   const across = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / HOP;
   const grain = Math.max(1, across / 11);
-  const pad = Math.max(HOP * 5, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.9);
+  const pad = Math.max(HOP * 5, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.5);
   const frame = { minX: Math.min(...xs) - pad, maxX: Math.max(...xs) + pad, minY: Math.min(...ys) - pad, maxY: Math.max(...ys) + pad };
   const inFrame = ([x, y]: Point) => x > frame.minX && x < frame.maxX && y > frame.minY && y < frame.maxY;
 
@@ -429,5 +429,43 @@ export function drawWater(network: Network, layout: LatticeLayout, features: Wat
     const middle: Point = [(path[0][0] + path[path.length - 1][0]) / 2, (path[0][1] + path[path.length - 1][1]) / 2];
     return [path[0], middle, path[path.length - 1]].some((p) => inside(p, areas));
   });
-  return { rivers, areas, strips };
+  return { rivers: rivers.map((river) => ({ ...river, points: runInto(river, areas, paths) })), areas, strips };
+}
+
+/**
+ * A river and the water it empties into are redrawn apart, and can end up missing each
+ * other by a step. Carries an end that stops at the shore on into the middle of the water.
+ */
+function runInto({ points, width }: DiagramWater["rivers"][number], areas: Point[][], paths: Point[][]): Point[] {
+  const carryOn = (path: Point[]): Point[] => {
+    const [before, end] = path.slice(-2);
+    const near = areas.filter((area) => {
+      const ring = [...area, area[0]];
+      return inside(end, [area]) || ring.slice(1).some((p, i) => pointToSegment(end, ring[i], p) < width);
+    });
+    if (near.length === 0) return path;
+    const heading = STEP.findIndex(([x, y]) => x === Math.sign(Math.round(end[0] - before[0])) && y === Math.sign(Math.round(end[1] - before[1])));
+    let best: { path: Point[]; score: number } | null = null;
+    for (const turn of [0, 1, 7]) {
+      const [dx, dy] = STEP[(heading + turn) % 8];
+      for (let reach = GRID; reach <= HOP * 2.5; reach += GRID / 2) {
+        const p: Point = [end[0] + dx * reach, end[1] + dy * reach];
+        // How far the shore is on either side, looking across the river.
+        const across = STEP[(heading + 2) % 8].map((v) => v / Math.hypot(...STEP[(heading + 2) % 8]));
+        const [left, right] = [1, -1].map((side) => {
+          let room = 0;
+          while (room < width && inside([p[0] + across[0] * side * room, p[1] + across[1] * side * room], near)) room += GRID / 4;
+          return room;
+        });
+        const short = Math.max(0, width / 2 - Math.min(left, right));
+        const score = reach * 0.4 + short * 4 + (left + right === 0 ? 100 : 0);
+        if (best && score >= best.score) continue;
+        if (paths.some((line) => line.slice(1).some((q, i) => segmentsCross(aside(end), aside(p), line[i], q)))) continue;
+        best = { path: [...path, p], score };
+      }
+    }
+    return best && best.score < 100 ? corners(best.path) : path;
+  };
+  if (points.length < 2) return points;
+  return carryOn(carryOn(points).reverse()).reverse();
 }

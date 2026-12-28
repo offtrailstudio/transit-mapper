@@ -105,16 +105,24 @@ host app (transit-league), not here.
    nothing crowded) are costs that annealing trades off. Tune `COST`, don't special-case.
 3. `bands.ts`: which line runs beside which. Minimises crossings, then slides corridors
    so lines carry straight on past a junction.
-4. `paths.ts`: the drawn bands. Bends in a corridor share one centre.
+4. `paths.ts`: the drawn bands. Bends in a corridor share one centre. A band ends at its
+   last stop, and `svg.ts` rounds it off there.
 5. `labels.ts`: level names. Candidates are pushed out from the stop until clear of
    every line; a name on the far side of another line, or nearer another stop, costs.
+   Names that stay in each other's way may shrink or take more rows (`TIGHT_SIZES`), so
+   one crowded corner doesn't make every name on the map small.
 6. `water.ts`: rivers and shores bent to match the stops, then redrawn at 45 and 90
    degrees. A river that would put a stop on the wrong bank is retried, then left out.
-7. `compose.ts` finds the largest type with no clashes; `sheet.ts` adds title and key;
-   `svg.ts` draws.
+7. `compose.ts` finds the largest type with no clashes, and gives a stop where lines meet
+   from different sides one long dot (`hubAt`) in place of a tangle of small ones.
+8. `ground.ts`: the colour the sheet is printed on. Five of them, each one flat colour with
+   its own water and ink. `groundFor` picks the one the routes show up on best.
+9. `sheet.ts` adds the title and the key, tucked into a clear corner if there is one;
+   `svg.ts` draws. Colour runs to every edge: no frame, no rules, no boxes.
 
 - The rules are tests (`diagram.test.ts`): angles, a dot per line per stop in order, even
-  hops, no name on a line or another name, right bank, same output every time. Look at
+  hops, no name on a line, a long dot or another name, right bank, every route visible on
+  its ground, same output every time. Look at
   the picture too: they can't tell you it's ugly.
 - Laying out is slow and only depends on `stops` and `routes`, so it's cached on those
   array identities. Don't mutate them in place.

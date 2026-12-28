@@ -1,11 +1,12 @@
 import type { Diagram } from "./compose";
+import { luminance, type Ground } from "./ground";
 import { ROW_HEIGHT, LABEL_WEIGHT } from "./labels";
 import type { Point } from "./lattice";
 import { pathData } from "./paths";
 import type { DiagramSheet, PlacedWater } from "./sheet";
 
-export const INK = "#141414";
-const PAPER_DOT = "#ffffff";
+const DARK_DOT = "#16181d";
+const PALE_DOT = "#fffaf0";
 
 export function escapeXml(value: string): string {
   return value
@@ -18,32 +19,21 @@ export function escapeXml(value: string): string {
 
 const f = (n: number) => String(Number(n.toFixed(1)));
 
-/** Perceived lightness from 0 to 1, to tell which dot shows up on a line. */
-export function lightness(hex: string): number {
-  const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match) return 0.5;
-  const full = match[1].length === 3 ? [...match[1]].map((c) => c + c).join("") : match[1];
-  const [r, g, b] = [0, 2, 4].map((i) => {
-    const c = parseInt(full.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Black dots, except on a line too dark to show them. */
-export const dotColor = (line: string) => (lightness(line) < 0.09 ? PAPER_DOT : INK);
+/** Dark dots, except on a line too dark to show them. */
+export const dotColor = (line: string) => (luminance(line) < 0.09 ? PALE_DOT : DARK_DOT);
 
 export type DiagramSvgOptions = { fontFamily: string };
 
 export function diagramLines({ lines, lineWidth }: Diagram): string {
   return lines
-    .map(({ corners, color }) => `<path d="${pathData(corners)}" fill="none" stroke="${escapeXml(color)}" stroke-width="${f(lineWidth)}"/>`)
+    .map(({ corners, color }) => `<path d="${pathData(corners)}" fill="none" stroke="${escapeXml(color)}" stroke-width="${f(lineWidth)}" stroke-linecap="round" stroke-linejoin="round"/>`)
     .join("\n");
 }
 
-export function diagramDots({ lines, stops, dotRadius }: Diagram): string {
-  const dots = lines.flatMap(({ dots: own, color }) => own.map((dot) => ({ ...dot, color })));
-  return dots
+export function diagramDots({ lines, stops, dotRadius }: Diagram, ground: Ground): string {
+  const dots = lines.flatMap(({ dots: own, color }) => own.filter((dot) => !stops[dot.node].hub).map((dot) => ({ ...dot, color })));
+  const hubs = stops.flatMap(({ hub }) => (hub ? [`<path d="M${f(hub.from[0])} ${f(hub.from[1])}L${f(hub.to[0])} ${f(hub.to[1] + 0.1)}" stroke="${ground.ink}" stroke-width="${f(hub.radius * 2)}" stroke-linecap="round"/>`] : []));
+  const small = dots
     .filter(
       // Where lines cross at a stop their dots can all but coincide. The one on the
       // line drawn on top stands for both; two half-hidden dots would read as a smudge.
@@ -53,26 +43,22 @@ export function diagramDots({ lines, stops, dotRadius }: Diagram): string {
     .map(
       ({ node, at, color }) =>
         `<circle cx="${f(at[0])}" cy="${f(at[1])}" r="${f(stops[node].hidden ? dotRadius * 0.6 : dotRadius)}" fill="${dotColor(color)}"/>`
-    )
-    .join("\n");
+    );
+  return [...hubs, ...small].join("\n");
 }
 
-export function diagramLabels({ stops, fontSize }: Diagram, { fontFamily }: DiagramSvgOptions): string {
+export function diagramLabels({ stops, fontSize }: Diagram, ground: Ground, { fontFamily }: DiagramSvgOptions): string {
   const names = stops.flatMap(({ label }) => {
     if (!label) return [];
     // Each row sits on its own baseline, so no viewer has to agree on what "middle" means.
     const rows = label.rows.map(
-      (row, i) => `<tspan x="${f(label.x)}" y="${f(label.top + fontSize * (0.74 + ROW_HEIGHT * i))}">${escapeXml(row)}</tspan>`
+      (row, i) => `<tspan x="${f(label.x)}" y="${f(label.top + label.size * (0.74 + ROW_HEIGHT * i))}">${escapeXml(row)}</tspan>`
     );
-    return [`<text text-anchor="${label.align}">${rows.join("")}</text>`];
+    const size = Math.abs(label.size - fontSize) > 0.05 ? ` font-size="${f(label.size)}"` : "";
+    return [`<text text-anchor="${label.align}"${size}>${rows.join("")}</text>`];
   });
-  return `<g font-family="${fontFamily}" font-size="${f(fontSize)}" font-weight="${LABEL_WEIGHT}" fill="${INK}">\n${names.join("\n")}\n</g>`;
+  return `<g font-family="${fontFamily}" font-size="${f(fontSize)}" font-weight="${LABEL_WEIGHT}" fill="${ground.ink}">\n${names.join("\n")}\n</g>`;
 }
-
-const LAND = "#f4f1e9";
-const WATER = "#cbd8dc";
-const WATER_INK = "#5f7a83";
-const SHEET = "#ffffff";
 
 /** An outline with every corner rounded by the same amount. */
 function ringData(points: Point[], radius: number): string {
@@ -91,23 +77,23 @@ function ringData(points: Point[], radius: number): string {
     .join("")}Z`;
 }
 
-export function sheetWater(water: PlacedWater, { fontFamily }: DiagramSvgOptions): string {
+export function sheetWater(water: PlacedWater, ground: Ground, { fontFamily }: DiagramSvgOptions): string {
   const open = (points: Point[], radius: number) =>
     pathData(points.map((at, i) => ({ at, radius: i === 0 || i === points.length - 1 ? 0 : radius })));
   const parts: string[] = [];
   if (water.areas.length > 0) {
-    parts.push(`<path d="${water.areas.map((ring) => ringData(ring, water.radius)).join("")}" fill="${WATER}" fill-rule="evenodd"/>`);
+    parts.push(`<path d="${water.areas.map((ring) => ringData(ring, water.radius)).join("")}" fill="${ground.water}" fill-rule="evenodd"/>`);
   }
   for (const { points, width } of water.rivers) {
-    parts.push(`<path d="${open(points, Math.max(water.radius, width * 0.9))}" fill="none" stroke="${WATER}" stroke-width="${f(width)}"/>`);
+    parts.push(`<path d="${open(points, Math.max(water.radius, width * 0.9))}" fill="none" stroke="${ground.water}" stroke-width="${f(width)}" stroke-linecap="round"/>`);
   }
   for (const { points, width } of water.strips) {
-    parts.push(`<path d="${open(points, width / 2)}" fill="none" stroke="${LAND}" stroke-width="${f(width)}" stroke-linecap="square"/>`);
+    parts.push(`<path d="${open(points, width / 2)}" fill="none" stroke="${ground.land}" stroke-width="${f(width)}" stroke-linecap="square"/>`);
   }
   for (const { text, at, turn, size } of water.names) {
     const [x, y] = at.map(f);
     parts.push(
-      `<text transform="translate(${x} ${y}) rotate(${f(turn)})" y="${f(size * 0.35)}" text-anchor="middle" font-family="${fontFamily}" font-size="${f(size)}" letter-spacing="${f(size * 0.06)}" fill="${WATER_INK}">${escapeXml(text)}</text>`
+      `<text transform="translate(${x} ${y}) rotate(${f(turn)})" y="${f(size * 0.35)}" text-anchor="middle" font-family="${fontFamily}" font-size="${f(size)}" letter-spacing="${f(size * 0.06)}" fill="${ground.quiet}">${escapeXml(text)}</text>`
     );
   }
   return parts.join("\n");
@@ -115,23 +101,18 @@ export function sheetWater(water: PlacedWater, { fontFamily }: DiagramSvgOptions
 
 /** The whole sheet as one self-contained SVG. */
 export function sheetSvg(sheet: DiagramSheet, options: DiagramSvgOptions): string {
-  const { widthPx, heightPx, diagram, window, water, texts, rules, key } = sheet;
-  const box = `x="${f(window.minX)}" y="${f(window.minY)}" width="${f(window.maxX - window.minX)}" height="${f(window.maxY - window.minY)}"`;
+  const { widthPx, heightPx, ground, diagram, water, texts, key } = sheet;
   const parts = [
-    `<rect width="${widthPx}" height="${heightPx}" fill="${SHEET}"/>`,
-    `<clipPath id="map-window"><rect ${box}/></clipPath>`,
-    `<g clip-path="url(#map-window)">\n<rect ${box} fill="${LAND}"/>`,
-    water ? sheetWater(water, options) : "",
-    "</g>",
+    `<rect width="${widthPx}" height="${heightPx}" fill="${ground.land}"/>`,
+    water ? sheetWater(water, ground, options) : "",
     diagramLines(diagram),
-    diagramDots(diagram),
-    diagramLabels(diagram, options),
-    ...rules.map(({ x, y, width, height }) => `<rect x="${f(x)}" y="${f(y)}" width="${f(width)}" height="${f(height)}" fill="${INK}"/>`),
+    diagramDots(diagram, ground),
+    diagramLabels(diagram, ground, options),
     ...key.flatMap(({ color, x, y, length, lineWidth }) => [
-      `<rect x="${f(x)}" y="${f(y - lineWidth / 2)}" width="${f(length)}" height="${f(lineWidth)}" fill="${escapeXml(color)}"/>`,
-      ...[0.2, 0.8].map((share) => `<circle cx="${f(x + length * share)}" cy="${f(y)}" r="${f(lineWidth * 0.31)}" fill="${dotColor(color)}"/>`),
+      `<path d="M${f(x + lineWidth / 2)} ${f(y)}H${f(x + length - lineWidth / 2)}" stroke="${escapeXml(color)}" stroke-width="${f(lineWidth)}" stroke-linecap="round"/>`,
+      ...[lineWidth / 2, length - lineWidth / 2].map((along) => `<circle cx="${f(x + along)}" cy="${f(y)}" r="${f(lineWidth * 0.31)}" fill="${dotColor(color)}"/>`),
     ]),
-    `<g font-family="${options.fontFamily}" fill="${INK}">`,
+    `<g font-family="${options.fontFamily}" fill="${ground.ink}">`,
     ...texts.map(
       ({ text, x, y, size, weight, align, spacing }) =>
         `<text x="${f(x)}" y="${f(y)}" font-size="${f(size)}" font-weight="${weight}"${align === "end" ? ' text-anchor="end"' : ""}${spacing ? ` letter-spacing="${f(spacing)}"` : ""}>${escapeXml(text)}</text>`
@@ -143,7 +124,7 @@ export function sheetSvg(sheet: DiagramSheet, options: DiagramSvgOptions): strin
 
 /** The map part of a sheet and nothing else, cropped to what's drawn. */
 function cropped(sheet: DiagramSheet, options: DiagramSvgOptions, square: boolean, withNames: boolean): string {
-  const { diagram, water } = sheet;
+  const { diagram, water, ground } = sheet;
   if (diagram.lines.length === 0) return "";
   const pad = Math.max(diagram.lineWidth * 1.6, diagram.fontSize * 0.8);
   const { extent } = diagram;
@@ -155,11 +136,11 @@ function cropped(sheet: DiagramSheet, options: DiagramSvgOptions, square: boolea
     [width, height] = [side, side];
   }
   const parts = [
-    `<rect x="${f(x)}" y="${f(y)}" width="${f(width)}" height="${f(height)}" fill="${LAND}"/>`,
-    water ? sheetWater(withNames ? water : { ...water, names: [] }, options) : "",
+    `<rect x="${f(x)}" y="${f(y)}" width="${f(width)}" height="${f(height)}" fill="${ground.land}"/>`,
+    water ? sheetWater(withNames ? water : { ...water, names: [] }, ground, options) : "",
     diagramLines(diagram),
-    diagramDots(diagram),
-    withNames ? diagramLabels(diagram, options) : "",
+    diagramDots(diagram, ground),
+    withNames ? diagramLabels(diagram, ground, options) : "",
   ];
   const size = square ? ' width="100%" height="100%"' : "";
   return `<svg xmlns="http://www.w3.org/2000/svg"${size} viewBox="${[x, y, width, height].map(f).join(" ")}" preserveAspectRatio="xMidYMid meet">\n${parts.filter(Boolean).join("\n")}\n</svg>`;

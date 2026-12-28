@@ -12,13 +12,15 @@ export type TextAlign = "start" | "middle" | "end";
 
 export type PlacedLabel = {
   node: number;
-  /** The name, broken over up to three lines. */
+  /** The name, broken over up to four lines. */
   rows: string[];
   align: TextAlign;
   /** Where rows are aligned to, and the top of the first. */
   x: number;
   top: number;
   box: Box;
+  /** Type size. The same for every name but the odd one in a tight spot. */
+  size: number;
   /** The label's side of the stop, as a compass bearing to the nearest 45 degrees. */
   bearing: number;
 };
@@ -54,11 +56,14 @@ export function breakName(name: string, rows: number, width: (text: string) => n
 }
 
 type Side = "right" | "left" | "above" | "below";
-type Candidate = PlacedLabel & { side: Side; cost: number; blocked: number };
+type Candidate = PlacedLabel & { side: Side; cost: number; blocked: number; astray: boolean };
+
+/** One big dot for a stop where many lines meet, long enough to reach across the widest corridor. */
+export type Hub = { from: Point; to: Point; radius: number };
 
 export type LabelScene = {
   /** Every stop: its name, its dots, whether it's on a level run, its neighbours, and which of `lines` it's on. */
-  stops: { name: string; dots: Point[]; level: boolean; near: number[]; lines: number[]; override?: LabelOverride }[];
+  stops: { name: string; dots: Point[]; level: boolean; near: number[]; lines: number[]; hub?: Hub; override?: LabelOverride }[];
   /** Every line as drawn, in short straight pieces. */
   lines: Point[][];
   lineWidth: number;
@@ -115,15 +120,37 @@ const BLOCKED = 30;
 const OVERLAP = 25;
 const STRAY = 5;
 const CHANGE_SIDE = 0.9;
+/** How much smaller a name may be set, as a last resort, and what that costs. */
+const TIGHT_SIZES: readonly [size: number, cost: number][] = [
+  [0.88, 5],
+  [0.76, 10],
+  [0.66, 16],
+  [0.58, 20],
+];
 /** Different starts to improve from. The best result is kept. */
 const ATTEMPTS = 7;
 
-export function placeLabels(scene: LabelScene, measure: TextMeasurer): { labels: PlacedLabel[]; clashes: number } {
+/** `astray` counts names that ended up far from their stop, or nearer someone else's. */
+export type LabelResult = { labels: PlacedLabel[]; clashes: number; astray: number };
+
+export function placeLabels(scene: LabelScene, measure: TextMeasurer): LabelResult {
+  const first = arrange(scene, measure, new Set());
+  if (first.clashing.size === 0) return { labels: first.labels, clashes: 0, astray: first.astray };
+  // One name with nowhere to go shouldn't shrink a hundred others: let just the names
+  // in the way be set a little smaller.
+  const second = arrange(scene, measure, first.inTheWay);
+  const { labels, clashing, astray } = second.clashing.size < first.clashing.size ? second : first;
+  return { labels, clashes: clashing.size, astray };
+}
+
+/** `inTheWay` is every name that clashes, and the neighbours keeping it from a clear place. */
+type Arrangement = { labels: PlacedLabel[]; clashing: Set<number>; inTheWay: Set<number>; astray: number };
+
+function arrange(scene: LabelScene, measure: TextMeasurer, tight: ReadonlySet<number>): Arrangement {
   const { stops, lines, lineWidth, dotRadius, fontSize } = scene;
-  const width = (text: string) => measure(text, { fontSizePx: fontSize, fontWeight: LABEL_WEIGHT });
-  const gap = Math.max(fontSize * 0.3, lineWidth * 0.18);
   const segments = lines.flatMap((points, line) => points.slice(1).map((p, i): [Point, Point, number] => [points[i], p, line]));
 
+  const hubs = stops.flatMap(({ hub }, node) => (hub ? [{ node, ...hub }] : []));
   const allDots = stops.flatMap(({ dots }, node) => dots.map((at) => ({ node, at })));
   const options = stops.map((stop, node): Candidate[] => {
     if (stop.override?.hidden || !stop.name || stop.dots.length === 0) return [];
@@ -146,17 +173,22 @@ export function placeLabels(scene: LabelScene, measure: TextMeasurer): { labels:
       const own = Math.min(...stop.dots.map((dot) => gapTo(dot, box)));
       return neighbours.some(({ at }) => gapTo(at, box) < own * 1.15);
     };
-    const isClear = (box: Box) => {
-      return !nearby.some(([a, b]) => segmentNearBox(a, b, box, lineWidth / 2 + gap));
-    };
+    const isClear = (box: Box, gap: number) =>
+      !nearby.some(([a, b]) => segmentNearBox(a, b, box, lineWidth / 2 + gap)) &&
+      !hubs.some(({ from, to, radius }) => segmentNearBox(from, to, box, radius + gap));
 
     const found: Candidate[] = [];
-    for (const rowCount of [1, 2, 3]) {
+    const sizes = tight.has(node) ? ([[1, 0], ...TIGHT_SIZES] as const) : ([[1, 0]] as const);
+    const settings = sizes.flatMap(([share, sizeCost]) => (tight.has(node) ? [1, 2, 3, 4] : [1, 2, 3]).map((rowCount) => ({ share, sizeCost, rowCount })));
+    for (const { share, sizeCost, rowCount } of settings) {
+      const size = fontSize * share;
+      const gap = Math.max(size * 0.3, lineWidth * 0.18);
+      const width = (text: string) => measure(text, { fontSizePx: size, fontWeight: LABEL_WEIGHT });
       const rows = breakName(stop.name, rowCount, width);
       if (!rows) continue;
       const w = Math.max(...rows.map(width));
       // Boxes hug the letters: cap height at the top, a little for descenders below.
-      const h = fontSize * (0.74 + ROW_HEIGHT * (rowCount - 1)) + fontSize * 0.12;
+      const h = size * (0.74 + ROW_HEIGHT * (rowCount - 1)) + size * 0.12;
       const consider = (side: Side, slide: number) => {
         const across = side === "right" || side === "left";
         const outward: Point = side === "right" ? [1, 0] : side === "left" ? [-1, 0] : side === "above" ? [0, -1] : [0, 1];
@@ -173,15 +205,17 @@ export function placeLabels(scene: LabelScene, measure: TextMeasurer): { labels:
         // Step out from the stop until the name is off its own lines.
         const from = dotRadius + gap;
         const step = fontSize * 0.15;
-        const furthest = lineWidth * (stop.dots.length + 2.5) + fontSize * 1.4;
+        const furthest = from + lineWidth * (stop.dots.length + 2) + (stop.hub ? stop.hub.radius * 2 + lineWidth * 2 : 0) + fontSize * 1.4;
         let distance = from;
-        while (distance < furthest && !isClear(boxAt(distance))) distance += step;
+        while (distance < furthest && !isClear(boxAt(distance), gap)) distance += step;
         const blocked = distance >= furthest || cutOff(boxAt(distance)) ? 1 : 0;
         if (blocked) distance = from + lineWidth / 2;
         const box = boxAt(distance);
         const bearing =
           (Math.round((Math.atan2((box.minX + box.maxX) / 2 - middle[0], middle[1] - (box.minY + box.maxY) / 2) * 4) / Math.PI) * 45 + 360) % 360;
         const align: TextAlign = across ? (side === "right" ? "start" : "end") : slide === 0 ? "middle" : slide > 0 ? "start" : "end";
+        const own = Math.min(...stop.dots.map((dot) => gapTo(dot, box))) - (stop.hub?.radius ?? 0);
+        const astray = isStray(box) || own > fontSize * 1.3 + lineWidth * 1.5;
         const sideCost = stop.level ? LEVEL_SIDE_COST[side] : SIDE_COST[side];
         found.push({
           node,
@@ -190,13 +224,16 @@ export function placeLabels(scene: LabelScene, measure: TextMeasurer): { labels:
           x: align === "start" ? box.minX : align === "end" ? box.maxX : (box.minX + box.maxX) / 2,
           top: box.minY,
           box,
+          size,
           bearing,
           side,
           blocked,
-          cost: sideCost + Math.abs(slide) * (across ? 0.4 : 3) + (rowCount - 1) * 0.5 + ((distance - from) / fontSize) * 0.9 + (isStray(box) ? STRAY : 0) + blocked * BLOCKED,
+          astray,
+          cost: sideCost + Math.abs(slide) * (across ? 0.4 : 3) + (rowCount - 1) * 0.5 + sizeCost + ((distance - from) / fontSize) * 0.9 + (astray ? STRAY : 0) + blocked * BLOCKED,
         });
       };
-      for (const slide of [0, -0.3, 0.3, -0.62, 0.62]) {
+      // Between two lines leaving a hub, the way out is a slant: well up or down as well as across.
+      for (const slide of stop.hub ? [0, -0.3, 0.3, -0.62, 0.62, -1.1, 1.1, -1.7, 1.7, -2.4, 2.4] : [0, -0.3, 0.3, -0.62, 0.62]) {
         consider("right", slide);
         consider("left", slide);
       }
@@ -324,8 +361,64 @@ export function placeLabels(scene: LabelScene, measure: TextMeasurer): { labels:
     }
   }
 
+  // A name with no clear place may have one its neighbour is sitting in, where neither
+  // gains by moving alone. Move it in, let the neighbours find other places, and compare.
+  best.forEach((k, i) => (choice[i] = k));
+  const resettle = (i: number) => {
+    let cheapest = Infinity;
+    let pick = choice[i];
+    options[i].forEach((c, k) => {
+      if (c.cost >= cheapest) return;
+      const cost = costOf(i, c);
+      if (cost < cheapest) {
+        cheapest = cost;
+        pick = k;
+      }
+    });
+    choice[i] = pick;
+  };
+  const collides = (i: number, c: Candidate) => rivals[i].filter((j) => touches(c.box, options[j][choice[j]].box, ...spacing));
+  for (let round = 0; round < 3; round++) {
+    let moved = false;
+    for (const i of labelled) {
+      const now = options[i][choice[i]];
+      if (!now.blocked && collides(i, now).length === 0) continue;
+      const saved = [...choice];
+      let fewest = totalOf();
+      let keep = saved;
+      options[i].forEach((c, k) => {
+        if (c.blocked) return;
+        saved.forEach((was, j) => (choice[j] = was));
+        const pushed = collides(i, c);
+        choice[i] = k;
+        for (const j of pushed) resettle(j);
+        for (const j of pushed) for (const l of rivals[j]) if (l !== i) resettle(l);
+        const cost = totalOf();
+        if (cost < fewest - 1e-9) {
+          fewest = cost;
+          keep = [...choice];
+          moved = true;
+        }
+      });
+      keep.forEach((k, j) => (choice[j] = k));
+    }
+    if (!moved) break;
+  }
+  best = [...choice];
+
   const labels = labelled.map((i): PlacedLabel => options[i][best[i]]);
-  let clashes = labelled.filter((i) => options[i][best[i]].blocked).length;
-  labels.forEach((a, i) => labels.slice(i + 1).forEach((b) => (clashes += touches(a.box, b.box, 0) ? 1 : 0)));
-  return { labels, clashes };
+  const clashing = new Set(labelled.filter((i) => options[i][best[i]].blocked));
+  labels.forEach((a, i) =>
+    labels.slice(i + 1).forEach((b) => {
+      if (!touches(a.box, b.box, 0)) return;
+      clashing.add(a.node);
+      clashing.add(b.node);
+    })
+  );
+  const inTheWay = new Set(clashing);
+  for (const i of clashing) {
+    const clear = options[i].filter((c) => !c.blocked);
+    for (const j of rivals[i]) if (clear.some((c) => touches(c.box, options[j][best[j]].box, ...spacing))) inTheWay.add(j);
+  }
+  return { labels, clashing, inTheWay, astray: labelled.filter((i) => options[i][best[i]].astray).length };
 }

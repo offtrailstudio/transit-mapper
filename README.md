@@ -76,6 +76,14 @@ maps of the 1970s: stops evenly spaced, lines only at 45 and 90 degrees, routes 
 share a corridor running as parallel bands, a dot for every line at every stop, and
 every name level and clear of the lines. It works on any map, comes out the same every
 time, and takes from half a second for one route to a few seconds for a hundred stops.
+Where lines meet from different sides, one long dot spans them all.
+
+The sheet is one flat colour, chosen so the routes stand out. Pick it yourself with
+`ground`: `"paper"`, `"sun"`, `"coral"`, `"sea"` or `"night"` (`GROUNDS` has their colours).
+
+```ts
+computeExportLayout(map, "18x24", "schematic", { ground: "night" });
+```
 
 `"geographic"` keeps stops in place, with straight lines unless you pass `legs`.
 `buildCardSvg` gives either one cropped to its stops and names, for a card or a chat.

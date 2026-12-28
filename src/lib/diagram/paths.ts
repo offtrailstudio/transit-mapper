@@ -130,11 +130,12 @@ export function drawLines(
       }
     }
 
-    const cap = size.width * 0.72;
+    // Ends are round, so a line stops at its last stop and the cap goes on round the dot.
+    const cap = size.width * 0.3;
     const first = legs[0];
     const final = legs[legs.length - 1];
     const corners: Corner[] = [
-      { at: add(add(first.from, rightOf(first.way), first.offset), first.way, -cap), radius: 0 },
+      { at: add(first.from, rightOf(first.way), first.offset), radius: 0 },
     ];
     for (let i = 1; i < legs.length; i++) {
       const p = legs[i - 1];
@@ -163,7 +164,7 @@ export function drawLines(
       const inside = Math.sign(turn) * ((p.offset + q.offset) / 2);
       corners.push({ at: add(start, p.way, t), radius: Math.max(size.width * 0.6, Math.max(p.reach, q.reach) + size.width * 1.25 - inside) });
     }
-    corners.push({ at: add(add(final.to, rightOf(final.way), final.offset), final.way, cap), radius: 0 });
+    corners.push({ at: add(final.to, rightOf(final.way), final.offset), radius: 0 });
 
     const drawn = flatten(corners);
     const dots = line.nodes.flatMap((node, i) =>

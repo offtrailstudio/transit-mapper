@@ -2,26 +2,30 @@ import type { TextMeasurer } from "../textMeasure";
 import { DEFAULT_ROUTE_TYPE, defaultHeadwayForRouteType } from "../lineKinds";
 import type { TransitMapData } from "../types";
 import { computeDiagram, Diagram } from "./compose";
-import { breakName, type Box } from "./labels";
+import { GROUNDS, groundFor, type Ground, type GroundId } from "./ground";
+import { breakName, segmentNearBox, type Box } from "./labels";
 import { HOP, type Point } from "./lattice";
+import { flatten } from "./paths";
 import type { DiagramWater, WaterFeatures } from "./water";
 
-/** A printed sheet: title at the top, the diagram edge to edge below it, a key along the bottom. */
+/**
+ * A printed sheet. One colour to the edges, the title in its top corner, and the map
+ * given everything else. The key goes wherever the map leaves room for it.
+ */
 
 export type SheetText = { text: string; x: number; y: number; size: number; weight: number; align?: "start" | "end"; spacing?: number };
-export type SheetRule = { x: number; y: number; width: number; height: number };
 export type KeyEntry = { color: string; x: number; y: number; length: number; lineWidth: number };
 
 export type DiagramSheet = {
   widthPx: number;
   heightPx: number;
+  ground: Ground;
   /** Moved into place on the sheet already. */
   diagram: Diagram;
-  /** The part of the sheet the map fills. Water runs to its edges. */
+  /** The part of the sheet the map keeps to. Water runs past it, to the edges. */
   window: Box;
   water: PlacedWater | null;
   texts: SheetText[];
-  rules: SheetRule[];
   key: KeyEntry[];
 };
 
@@ -71,6 +75,8 @@ export type SheetOptions = {
   marginPx: number;
   textScale?: number;
   water?: WaterFeatures;
+  /** The colour to print on. Left out, whichever shows this map's lines best. */
+  ground?: GroundId;
   footer: string;
 };
 
@@ -83,95 +89,172 @@ export function composeSheet(data: TransitMapData, options: SheetOptions, ask: T
   const k = widthPx / REFERENCE_WIDTH;
   const margin = options.marginPx;
   const inner = widthPx - margin * 2;
+  const routes = data.routes.filter((route) => !route.hidden && (route.patterns[0]?.stopIds.length ?? 0) > 1);
   const texts: SheetText[] = [];
-  const rules: SheetRule[] = [];
-  const ruleHeight = 26 * k;
 
   // Title: as large as it fits on one line, or two if it's long.
-  const spacingFor = (size: number) => -size * 0.025;
+  const spacingFor = (size: number) => -size * 0.03;
   const titleWidth = (text: string, size: number) => measure(text, { fontSizePx: size, fontWeight: BOLD, letterSpacingPx: spacingFor(size) });
   let y = margin;
   const title = data.title.trim();
   if (title) {
-    rules.push({ x: margin, y, width: inner, height: ruleHeight });
-    const largest = 330 * k;
+    const largest = 340 * k;
     let size = Math.min(largest, (largest * inner) / titleWidth(title, largest));
     let rows = [title];
     if (size < largest * 0.62) {
       rows = breakName(title, 2, (text) => titleWidth(text, 100)) ?? [title];
       size = Math.min(largest * 0.8, (100 * inner) / Math.max(...rows.map((row) => titleWidth(row, 100))));
     }
-    y += ruleHeight + size * 0.36;
-    for (const row of rows) {
-      y += size * 0.74;
+    rows.forEach((row, i) => {
+      y += size * (i === 0 ? 0.74 : 1.02);
       texts.push({ text: row, x: margin, y, size, weight: BOLD, spacing: spacingFor(size) });
-      y += size * 0.3;
+    });
+    // One line needs no key: say where it goes under its name instead.
+    const only = routes.length === 1 ? noteFor(data, routes[0]) : "";
+    if (only) {
+      const noteSize = 104 * k;
+      y += size * 0.2 + noteSize * 1.15;
+      texts.push({ text: fitText(only, noteSize, REGULAR, inner, measure), x: margin, y, size: noteSize, weight: REGULAR });
     }
-    y += size * 0.16;
+    y += size * 0.24;
   }
-  const windowTop = title ? y : 0;
 
-  // Key: a sample of each line, its name, where it runs and how often.
-  const routes = data.routes.filter((route) => !route.hidden && (route.patterns[0]?.stopIds.length ?? 0) > 1);
-  const small = 58 * k;
-  const nameSize = Math.min(84, routes.length > 12 ? 62 : 84) * k;
-  const noteSize = nameSize * 0.72;
-  const gutter = 110 * k;
-  const sample = 250 * k;
-  const notes = routes.map((route) => [describeEnds(data, route), howOften(route)].filter(Boolean).join(". "));
+  const small = 56 * k;
+  const footerY = heightPx - margin;
+  texts.push({ text: smallPrint(data), x: margin, y: footerY, size: small, weight: REGULAR });
+  texts.push({ text: options.footer, x: widthPx - margin, y: footerY, size: small, weight: BOLD, align: "end" });
+
+  const air = 150 * k;
+  const drawIn = (bottom: number) => {
+    const space = { minX: margin, maxX: widthPx - margin, minY: title ? y + air : margin, maxY: bottom };
+    const found = computeDiagram(
+      data,
+      {
+        width: space.maxX - space.minX,
+        height: Math.max(space.maxY - space.minY, heightPx * 0.2),
+        maxLineWidth: 190 * k,
+        maxFontSize: 150 * k,
+        textScale: options.textScale,
+      },
+      measure,
+      options.water
+    );
+    if (!found) return null;
+    const dx = (space.minX + space.maxX - found.extent.minX - found.extent.maxX) / 2;
+    const dy = (space.minY + space.maxY - found.extent.minY - found.extent.maxY) / 2;
+    return { water: found.water, diagram: moveDiagram(found, dx, dy) };
+  };
+
+  const lowest = footerY - small * 1.6 - air * 0.8;
+  let drawn = drawIn(lowest);
+  let key: KeyEntry[] = [];
+  if (routes.length > 1 || (routes.length === 1 && !title)) {
+    // The key tucks into whatever corner the map leaves empty. Only a map that fills
+    // the sheet has to move up and make room for one along the bottom.
+    const blocks = [1, 2, 3].filter((columns) => columns <= routes.length).map((columns) => keyBlock(data, routes, columns, inner, k, measure));
+    let placed = drawn && findRoom(drawn.diagram, blocks, { minX: margin, maxX: widthPx - margin, minY: y + air * 0.5, maxY: footerY - small * 2.6 }, air * 0.75);
+    if (!placed) {
+      const block = blocks.filter(({ whole }) => whole).pop() ?? blocks[blocks.length - 1];
+      const top = footerY - small * 2.6 - block.height;
+      drawn = drawIn(top - air);
+      placed = { block, x: margin, y: top };
+    }
+    const { block, x, y: top } = placed;
+    key = block.key.map((entry) => ({ ...entry, x: entry.x + x, y: entry.y + top }));
+    texts.push(...block.texts.map((text) => ({ ...text, x: text.x + x, y: text.y + top })));
+  }
+
+  const whole: Box = { minX: 0, minY: 0, maxX: widthPx, maxY: heightPx };
+  const window: Box = { minX: 0, minY: title ? y : 0, maxX: widthPx, maxY: lowest };
+  const empty: Diagram = { lines: [], stops: [], lineWidth: 0, dotRadius: 0, fontSize: 0, hop: 0, extent: window, clashes: 0, astray: 0, water: null };
+  const diagram = drawn?.diagram ?? empty;
+  const taken = texts.map((text) => boxOf(text, measure));
+  const water = drawn?.water ? placeWater(diagram, drawn.water, whole, taken, measure) : null;
+  const wet = Boolean(water && (water.rivers.length > 0 || water.areas.length > 0));
+  const ground = GROUNDS.find(({ id }) => id === options.ground) ?? groundFor(routes.map((route) => route.routeColor), wet);
+  return { widthPx, heightPx, ground, diagram, window, water, texts, key };
+}
+
+const noteFor = (data: TransitMapData, route: TransitMapData["routes"][number]) =>
+  [describeEnds(data, route), howOften(route)].filter(Boolean).join(". ");
+
+function smallPrint(data: TransitMapData): string {
+  return data.routes.length > 2 ? "Each dot is a stop, and a long dot is where lines meet. Not to scale." : "Each dot is a stop. Not to scale.";
+}
+
+const boxOf = ({ text, x, y, size, weight, align, spacing = 0 }: SheetText, measure: TextMeasurer): Box => {
+  const width = measure(text, { fontSizePx: size, fontWeight: weight, letterSpacingPx: spacing });
+  const left = align === "end" ? x - width : x;
+  return { minX: left, maxX: left + width, minY: y - size * 0.75, maxY: y + size * 0.22 };
+};
+
+/** `whole` when every name fits without being cut short. */
+type KeyBlock = { width: number; height: number; whole: boolean; key: KeyEntry[]; texts: SheetText[] };
+
+/** A sample of each line, its name, where it runs and how often, in so many columns. */
+function keyBlock(
+  data: TransitMapData,
+  routes: TransitMapData["routes"],
+  columns: number,
+  inner: number,
+  k: number,
+  measure: TextMeasurer
+): KeyBlock {
+  const nameSize = (routes.length > 12 ? 62 : 80) * k;
+  const noteSize = nameSize * 0.74;
+  const gutter = 120 * k;
+  const sample = 210 * k;
+  const gap = 48 * k;
+  const notes = routes.map((route) => noteFor(data, route));
   const longest = Math.max(
-    0,
     ...routes.map(({ name }) => measure(name, { fontSizePx: nameSize, fontWeight: BOLD })),
     ...notes.map((note) => measure(note, { fontSizePx: noteSize, fontWeight: REGULAR }))
   );
-  // As many columns as hold every name whole, up to three.
-  const roomy = Math.max(1, Math.min(3, Math.floor((inner + gutter) / (longest + sample + 60 * k + gutter))));
-  const columns = routes.length <= 1 ? 1 : routes.length <= 4 ? Math.min(2, roomy) : routes.length > 10 ? 3 : roomy;
-  const columnWidth = (inner - gutter * (columns - 1)) / columns;
-  const rowHeight = nameSize * (notes.some(Boolean) ? 2.75 : 1.85);
-  const keyRows = Math.ceil(routes.length / columns);
-  const footerY = heightPx - margin;
-  const keyTop = footerY - small * 1.9 - keyRows * rowHeight;
-  const windowBottom = keyTop - 110 * k;
+  const widest = (inner - gutter * (columns - 1)) / columns;
+  const columnWidth = Math.min(widest, sample + gap + longest);
+  const rowHeight = nameSize * (notes.some(Boolean) ? 2.65 : 1.75);
+  const rows = Math.ceil(routes.length / columns);
   const key: KeyEntry[] = [];
-  rules.push({ x: margin, y: windowBottom, width: inner, height: ruleHeight });
+  const texts: SheetText[] = [];
   routes.forEach((route, i) => {
-    const x = margin + (i % columns) * (columnWidth + gutter);
-    const top = keyTop + Math.floor(i / columns) * rowHeight;
-    const textX = x + sample + 60 * k;
-    const room = x + columnWidth - textX;
-    const middle = top + nameSize * 0.36 + (notes[i] ? noteSize * 0.62 : 0);
-    key.push({ color: route.routeColor, x, y: middle, length: sample, lineWidth: 74 * k });
+    const x = Math.floor(i / rows) * (columnWidth + gutter);
+    const top = (i % rows) * rowHeight;
+    const textX = x + sample + gap;
+    const room = columnWidth - sample - gap + 1;
+    key.push({ color: route.routeColor, x, y: top + nameSize * 0.37, length: sample, lineWidth: 66 * k });
     texts.push({ text: fitText(route.name, nameSize, BOLD, room, measure), x: textX, y: top + nameSize * 0.74, size: nameSize, weight: BOLD });
-    if (notes[i]) texts.push({ text: fitText(notes[i], noteSize, REGULAR, room, measure), x: textX, y: top + nameSize * 0.74 + noteSize * 1.4, size: noteSize, weight: REGULAR });
+    if (notes[i]) texts.push({ text: fitText(notes[i], noteSize, REGULAR, room, measure), x: textX, y: top + nameSize * 0.74 + noteSize * 1.35, size: noteSize, weight: REGULAR });
   });
-  texts.push({ text: "Each dot is a stop. Not to scale.", x: margin, y: footerY, size: small, weight: REGULAR });
-  texts.push({ text: options.footer, x: widthPx - margin, y: footerY, size: small, weight: BOLD, align: "end" });
+  return {
+    width: columnWidth * columns + gutter * (columns - 1),
+    height: rows * rowHeight - (rowHeight - nameSize * (notes.some(Boolean) ? 1.95 : 0.9)),
+    whole: columnWidth < widest || columns === 1,
+    key,
+    texts,
+  };
+}
 
-  const window: Box = { minX: 0, minY: windowTop, maxX: widthPx, maxY: windowBottom };
-  const air = 210 * k;
-  const space = { minX: margin, maxX: widthPx - margin, minY: windowTop + (title ? air : margin), maxY: windowBottom - air };
-  const found = computeDiagram(
-    data,
-    {
-      width: space.maxX - space.minX,
-      height: Math.max(space.maxY - space.minY, heightPx * 0.2),
-      maxLineWidth: 128 * k,
-      maxFontSize: 132 * k,
-      textScale: options.textScale,
-    },
-    measure,
-    options.water
-  );
-  const empty: Diagram = { lines: [], stops: [], lineWidth: 0, dotRadius: 0, fontSize: 0, hop: 0, extent: window, clashes: 0, water: null };
-  const diagram = found
-    ? moveDiagram(
-        found,
-        (space.minX + space.maxX - found.extent.minX - found.extent.maxX) / 2,
-        (space.minY + space.maxY - found.extent.minY - found.extent.maxY) / 2
-      )
-    : empty;
-  return { widthPx, heightPx, diagram, window, water: found?.water ? placeWater(diagram, found.water, window, measure) : null, texts, rules, key };
+/** A clear space for the key, against one side of the sheet and as low as it goes. */
+function findRoom(diagram: Diagram, blocks: KeyBlock[], area: Box, clear: number): { block: KeyBlock; x: number; y: number } | null {
+  const lines = diagram.lines.map((line) => flatten(line.corners));
+  const names = diagram.stops.flatMap(({ label }) => (label ? [label.box] : []));
+  const isClear = (box: Box) =>
+    !names.some((name) => touching(name, { minX: box.minX - clear, maxX: box.maxX + clear, minY: box.minY - clear, maxY: box.maxY + clear })) &&
+    !lines.some((points) => points.slice(1).some((p, i) => segmentNearBox(points[i], p, box, clear + diagram.lineWidth / 2)));
+  let best: { block: KeyBlock; x: number; y: number; score: number } | null = null;
+  for (const block of blocks) {
+    if (!block.whole || block.width > area.maxX - area.minX) continue;
+    for (const x of [area.minX, area.maxX - block.width]) {
+      for (let y = area.maxY - block.height; y >= area.minY; y -= clear / 2) {
+        if (!isClear({ minX: x, maxX: x + block.width, minY: y, maxY: y + block.height })) continue;
+        // Low down first, then the left, where the title and small print hang from too.
+        const score = (area.maxY - block.height - y) / (area.maxY - area.minY) + (x > area.minX ? 0.08 : 0);
+        if (!best || score < best.score) best = { block, x, y, score };
+        break;
+      }
+    }
+  }
+  return best;
 }
 
 /** The same diagram somewhere else on the page. */
@@ -190,6 +273,7 @@ export function moveDiagram(diagram: Diagram, dx: number, dy: number): Diagram {
     stops: diagram.stops.map((stop) => ({
       ...stop,
       at: move(stop.at),
+      hub: stop.hub && { ...stop.hub, from: move(stop.hub.from), to: move(stop.hub.to) },
       label: stop.label && { ...stop.label, x: stop.label.x + dx, top: stop.label.top + dy, box: moveBox(stop.label.box) },
     })),
   };
@@ -197,14 +281,28 @@ export function moveDiagram(diagram: Diagram, dx: number, dy: number): Diagram {
 
 const touching = (a: Box, b: Box) => a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
 
-function placeWater(diagram: Diagram, water: DiagramWater, window: Box, measure: TextMeasurer): PlacedWater {
+function placeWater(diagram: Diagram, water: DiagramWater, window: Box, words: Box[], measure: TextMeasurer): PlacedWater {
   const [ox, oy] = diagram.origin ?? [0, 0];
   const step = diagram.hop / HOP;
   const place = ([x, y]: Point): Point => [ox + x * step, oy + y * step];
-  const rivers = water.rivers.map(({ name, width, points }) => ({ name, width: width * step, points: points.map(place) }));
+  // A scrap of river across one corner says nothing, and looks like a mistake.
+  const onSheet = (points: Point[]) =>
+    points.slice(1).reduce((sum, [x, y], i) => {
+      const [px, py] = points[i];
+      const pieces = 24;
+      const inside = Array.from({ length: pieces }, (_, n) => (n + 0.5) / pieces).filter((t) => {
+        const [qx, qy] = [px + (x - px) * t, py + (y - py) * t];
+        return qx > window.minX && qx < window.maxX && qy > window.minY && qy < window.maxY;
+      }).length;
+      return sum + (Math.hypot(x - px, y - py) * inside) / pieces;
+    }, 0);
+  const rivers = water.rivers
+    .map(({ name, width, points }) => ({ name, width: width * step, points: points.map(place) }))
+    .filter(({ points }) => onSheet(points) > (window.maxX - window.minX) * 0.3);
 
   const names: PlacedWater["names"] = [];
   const taken: Box[] = [
+    ...words,
     ...diagram.stops.flatMap(({ label }) => (label ? [label.box] : [])),
     ...diagram.lines.flatMap((line) => line.dots.map(({ at: [x, y] }) => ({ minX: x, maxX: x, minY: y, maxY: y }))),
   ];

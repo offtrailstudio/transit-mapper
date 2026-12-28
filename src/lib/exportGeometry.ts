@@ -3,6 +3,7 @@ import { buildRouteRuns, EdgeRouter, LINE_WIDTH_PX, OFFSET_STEP_PX, refinedRoute
 import { RefinedLegsByRoute } from "./refinedLegs";
 import { primaryStopIds } from "./lines";
 import { flatten } from "./diagram/paths";
+import type { GroundId } from "./diagram/ground";
 import { composeSheet, type DiagramSheet } from "./diagram/sheet";
 import type { WaterFeatures } from "./diagram/water";
 import { project, unproject } from "./octilinear";
@@ -671,6 +672,8 @@ export function computeExportLayout(
     legs?: RefinedLegsByRoute;
     /** Rivers and shores to draw behind a schematic map. */
     water?: WaterFeatures;
+    /** The colour a schematic map is printed on. Left out, whichever shows its lines best. */
+    ground?: GroundId;
   } = {}
 ): ExportLayout {
   // Injectable so a caller (and the tests) can pin exact metrics; the default
@@ -693,6 +696,7 @@ export function computeExportLayout(
         marginPx,
         textScale: metrics.fontSizePx / LABEL_FONT_SIZE_PX,
         water: options.water,
+        ground: options.ground,
         footer: FOOTER_TEXT,
       },
       measure

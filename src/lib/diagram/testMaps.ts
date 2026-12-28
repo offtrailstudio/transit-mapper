@@ -51,6 +51,39 @@ export const redHookVan = () =>
     [["Tivoli to Rhinecliff", "#2f855a", "s0 s1 s2 s3 s4 s5 s6 s7"]]
   );
 
+/** Nine buses that all start at one stop, and six of them that fan out from the next. */
+export const busHub = () =>
+  map(
+    "Town buses",
+    {
+      station: ["Bus Station", -74.0035, 41.9366],
+      plaza: ["Plaza", -73.9976, 41.932],
+      school: ["High School", -74.012, 41.928],
+      stockade: ["Stockade", -74.019, 41.9348],
+      green: ["Academy Green", -73.99, 41.9298],
+      river: ["Riverfront", -73.976, 41.9179],
+      mall: ["Valley Mall", -73.9853, 41.965],
+      lake: ["Lake", -73.984, 41.997],
+      west: ["West Village", -74.1, 41.95],
+      mountain: ["Mountain", -74.2, 41.99],
+      college: ["College", -74.08, 41.88],
+      falls: ["Falls", -74.16, 41.8],
+      south: ["South Town", -74.0, 41.85],
+      ferry: ["Ferry", -74.0, 41.75],
+    },
+    [
+      ["Red", "#c1272d", "station green river"],
+      ["Brown", "#8c6239", "station green river"],
+      ["Yellow", "#f5b301", "station stockade school plaza green"],
+      ["Blue", "#2c6fb5", "station plaza green"],
+      ["Teal", "#17a398", "station plaza mall lake"],
+      ["Green", "#5b8c2a", "station plaza west mountain"],
+      ["Orange", "#e4572e", "station plaza college falls"],
+      ["Violet", "#7a3fa0", "station plaza college"],
+      ["Slate", "#35424a", "station plaza south ferry"],
+    ]
+  );
+
 /** Five lines: a four-line trunk, branches, and lines that swap company where they cross. */
 export const bayArea = () =>
   map(
