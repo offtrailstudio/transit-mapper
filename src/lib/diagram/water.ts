@@ -445,26 +445,32 @@ function runInto({ points, width }: DiagramWater["rivers"][number], areas: Point
     });
     if (near.length === 0) return path;
     const heading = STEP.findIndex(([x, y]) => x === Math.sign(Math.round(end[0] - before[0])) && y === Math.sign(Math.round(end[1] - before[1])));
+    const [aheadX, aheadY] = STEP[heading];
+    const across = STEP[(heading + 2) % 8].map((v) => v / Math.hypot(...STEP[(heading + 2) % 8]));
     let best: { path: Point[]; score: number } | null = null;
-    for (const turn of [0, 1, 7]) {
+    // Slantwise to line up with the water, then straight on into it.
+    for (const turn of [1, 7]) {
       const [dx, dy] = STEP[(heading + turn) % 8];
-      for (let reach = GRID; reach <= HOP * 2.5; reach += GRID / 2) {
-        const p: Point = [end[0] + dx * reach, end[1] + dy * reach];
-        // How far the shore is on either side, looking across the river.
-        const across = STEP[(heading + 2) % 8].map((v) => v / Math.hypot(...STEP[(heading + 2) % 8]));
-        const [left, right] = [1, -1].map((side) => {
-          let room = 0;
-          while (room < width && inside([p[0] + across[0] * side * room, p[1] + across[1] * side * room], near)) room += GRID / 4;
-          return room;
-        });
-        const short = Math.max(0, width / 2 - Math.min(left, right));
-        const score = reach * 0.4 + short * 4 + (left + right === 0 ? 100 : 0);
-        if (best && score >= best.score) continue;
-        if (paths.some((line) => line.slice(1).some((q, i) => segmentsCross(aside(end), aside(p), line[i], q)))) continue;
-        best = { path: [...path, p], score };
+      for (let slant = 0; slant <= HOP * 1.5; slant += GRID / 4) {
+        for (let ahead = 0; ahead <= HOP * 1.5; ahead += GRID / 4) {
+          const middle: Point = [end[0] + dx * slant, end[1] + dy * slant];
+          const p: Point = [middle[0] + aheadX * ahead, middle[1] + aheadY * ahead];
+          // How far the shore is on either side, looking across the river.
+          const [left, right] = [1, -1].map((side) => {
+            let room = 0;
+            while (room < width && inside([p[0] + across[0] * side * room, p[1] + across[1] * side * room], near)) room += GRID / 8;
+            return room;
+          });
+          if (left + right === 0) continue;
+          const score = (slant + ahead) * 0.4 + Math.max(0, width / 2 - Math.min(left, right)) * 6;
+          if (best && score >= best.score) continue;
+          const added = [end, middle, p];
+          if (paths.some((line) => line.slice(1).some((q, i) => added.slice(1).some((r, k) => segmentsCross(aside(added[k]), aside(r), line[i], q))))) continue;
+          best = { path: [...path, middle, p], score };
+        }
       }
     }
-    return best && best.score < 100 ? corners(best.path) : path;
+    return best ? corners(best.path) : path;
   };
   if (points.length < 2) return points;
   return carryOn(carryOn(points).reverse()).reverse();
