@@ -72,7 +72,24 @@ Saturday, Sunday), a departure, and usually `stopTimes`. Three states: absent = 
   numbers**, because there are none.
 - `/gtfs` `timetableFromGtfs` builds a plan from a feed, with both directions as patterns.
 
-A plan is a proposal. Nothing here writes to a real service.
+### Back to GTFS (`src/gtfs/write.ts`)
+
+`writeGtfs(zip, { before, after, from })` patches the feed; it never writes one from the
+plan. **The feed is the truth and the plan is a view of it**, so anything the plan can't
+say survives by not being touched. When adding to the model, keep it that way.
+
+- It works date by date (`serviceDates.ts`): each date of a trip's service is given a kind
+  of day, and the plan's version for that kind runs. Exception dates get the kind whose
+  usual services they share most. Then each version gets a service with exactly its dates.
+- A trip that changes on some dates is split: the old id keeps the old dates, `id-2` gets
+  the new ones. Same for a moved stop, since it hasn't moved until `from`.
+- A plan is read from one date of each kind, so trips that only run on, say, Tuesdays
+  aren't in it. They're left alone and named in `notes`. **Never change a trip the plan
+  didn't show**, and never let one go unmentioned.
+- `feedFile.ts` keeps the text of unchanged rows, so a text diff is the change.
+- Test a change here by comparing departures on every date in the calendar, not row counts.
+
+A plan is a proposal, and so is a feed written from one. Nothing here publishes anything.
 
 ## Real routes: the `RouteSource` seam
 

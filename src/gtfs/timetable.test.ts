@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GtfsTables } from "./parse";
-import { servicesOn, timetableFromGtfs } from "./timetable";
+import { servicesOn } from "./serviceDates";
+import { timetableFromGtfs } from "./timetable";
 
 const call = (trip_id: string, stop_id: string, seq: number, time: string, leaves = time) => ({
   trip_id,

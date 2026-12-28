@@ -109,6 +109,31 @@ const plan = timetableFromGtfs(parseGtfsZip(zip, { calendar: true }), {
 });
 ```
 
+**Put the changes back in the feed.** `writeGtfs` writes a changed plan over the feed it
+came from, and `reviewChanges` writes the changes up for whoever has to approve them:
+
+```ts
+import { reviewChanges, writeGtfs } from "@offtrailstudio/transit-mapper/gtfs";
+
+const result = writeGtfs(zip, { before: plan, after: proposal.plan, from: "20270104" });
+if (result.ok) {
+  result.zip; // the new feed
+  result.edits; // every trip changed, added or removed, and on which dates
+  result.notes; // what someone still has to do or check
+  reviewChanges({ before: plan, after: proposal.plan, from: "20270104", export: result }); // Markdown
+}
+```
+
+A plan only knows weekdays, Saturdays and Sundays, so the feed stays the base: holidays,
+map paths, pickup rules, fares and columns this package has never heard of are kept, and
+rows that don't change keep their exact text. Change nothing and you get the same files
+back. A holiday that runs a Saturday timetable gets the Saturday changes.
+
+It can't redraw a map path for a trip whose stops changed (it leaves the path out and
+says so), change a trip in `frequencies.txt`, or extend a calendar that's about to end.
+Run the result through a [GTFS validator](https://github.com/MobilityData/gtfs-validator)
+before anyone publishes it.
+
 ## Draw it
 
 ```ts

@@ -16,7 +16,8 @@ export {
 } from "./handler";
 export { fetchGtfsCatalog, type FetchGtfsCatalogOptions } from "./fetchCatalog";
 export { transformGtfs, type CatalogFragment, type TransformOptions } from "./transform";
-export { servicesOn, timetableFromGtfs, type TimetableOptions } from "./timetable";
+export { timetableFromGtfs, type TimetableOptions } from "./timetable";
+export { servicesOn } from "./serviceDates";
 export { parseGtfsZip, type GtfsTables, type GtfsRow } from "./parse";
 export { routeTypeFromGtfs } from "./routeType";
 export { NETWORKS, type NetworkSpec } from "./networks";
@@ -29,3 +30,5 @@ export {
   type GtfsFeed,
   type FetchLike,
 } from "./mobilityDatabase";
+export { writeGtfs, type GtfsExport, type TripEdit, type WriteGtfsOptions } from "./write";
+export { reviewChanges, type ReviewOptions } from "./review";
