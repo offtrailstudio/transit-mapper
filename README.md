@@ -63,6 +63,52 @@ Keep the results in memory rather than storing them, and check Mapbox's terms
 before you draw road paths anywhere but on a Mapbox map. `timesOnly(legs)` drops
 the paths and keeps the times.
 
+## Change a plan, and see what it costs
+
+A route can list its departures (`trips`), each with its own days and times. Give a plan
+a list of changes and get back a new plan, or the reason one of them can't be made:
+
+```ts
+import { applyPlanChanges, comparePlans } from "@offtrailstudio/transit-mapper";
+
+const result = applyPlanChanges(plan, [
+  { change: "move_departure", line: "Shuttle", departure: "09:00", to: "09:10", days: ["saturday"] },
+  { change: "add_stop", line: "Shuttle", stop: { name: "School", lng: -73.88, lat: 42.01 }, after: "Library" },
+]);
+if (!result.ok) throw new Error(`Change ${result.index + 1}: ${result.reason}`);
+
+result.done; // what each change did, in words
+comparePlans(plan, result.plan); // what it costs and gains
+```
+
+| | Changes |
+|---|---|
+| Stops | `add_stop`, `remove_stop`, `move_stop` |
+| Lines | `add_line`, `remove_line`, `reroute_line`, `extend_line`, `shorten_line` |
+| Times | `move_departure`, `shift_departures`, `add_departure`, `remove_departure`, `set_frequency`, `set_hours`, `set_days` |
+| Trains | `hold_for_connection` |
+
+Lines and stops go by name or id, and times are `"HH:MM"`. It's all or nothing: if one
+change can't be made, none are. The plan you pass in never changes.
+
+`comparePlans` reports only what's different: trip times, departures, first and last
+trips, service hours, stops that gain or lose service, the fewest vehicles that could run
+it, and which connections between lines are made or missed. `unknown` says what a
+timetable can't tell you, such as how many people ride. A new stretch of road is
+estimated; every other time stays as it was published.
+
+**Start from a real timetable.** `timetableFromGtfs` in `/gtfs` turns a feed into a plan
+with every departure on the dates you choose:
+
+```ts
+import { parseGtfsZip, timetableFromGtfs } from "@offtrailstudio/transit-mapper/gtfs";
+
+const plan = timetableFromGtfs(parseGtfsZip(zip, { calendar: true }), {
+  title: "County buses",
+  dates: { weekday: "20261202", saturday: "20261205", sunday: "20261206" },
+});
+```
+
 ## Draw it
 
 ```ts

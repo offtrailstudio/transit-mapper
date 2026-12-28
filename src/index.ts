@@ -16,6 +16,8 @@ export type {
   DepartureDay,
   PublishedLeg,
   LabelOverride,
+  Trip,
+  TripStopTime,
 } from "./lib/types";
 export { EMPTY_MAP_DATA } from "./lib/types";
 export { normalizeMapData, normalizeLabelAngle } from "./lib/migrate";
@@ -55,6 +57,40 @@ export {
 export type { RefinedLeg, RefinedLegs, RefinedLegsByRoute } from "./lib/refinedLegs";
 export { DEFAULT_DEPARTURE } from "./lib/roadRouting";
 export { decodePolyline, encodePolyline } from "./lib/polyline";
+
+// --- Changing a plan, and seeing what a change does ---
+// `applyPlanChanges` makes a proposed plan; `comparePlans` says what it costs and
+// gains. Neither touches the plan it's given.
+export {
+  addLine,
+  applyPlanChanges,
+  comparePlans,
+  DEFAULT_CONNECTION,
+  needsRunningTime,
+  Refusal,
+  SERVICE_DAYS,
+  tripReader,
+  tripsOn,
+} from "./lib/plan";
+export type {
+  AppliedChanges,
+  ApplyOptions,
+  BeforeAfter,
+  CompareOptions,
+  ChangedConnection,
+  ConnectionChange,
+  ConnectionRule,
+  LineChange,
+  LineDaySummary,
+  NewLine,
+  NewStop,
+  NewTrip,
+  PlanChange,
+  PlanComparison,
+  StopChange,
+  TripCall,
+  VehicleChange,
+} from "./lib/plan";
 
 // --- Timetables and moving vehicles ---
 export { buildRouteTimetable, secondsToClock, stopIndexAt, tripDepartures } from "./lib/timetable";

@@ -52,6 +52,28 @@ an average speed. `RefinedRouteStatus` says which happened: always surface it.
   on drawing them off a Mapbox map, haven't been checked. Published GTFS legs are open
   data and do travel in the map file.
 
+## Changing a plan (`lib/plan/`)
+
+`Route.trips` are GTFS trips: a pattern, kinds of day (`service_id` reduced to weekday,
+Saturday, Sunday), a departure, and usually `stopTimes`. Three states: absent = runs every
+`headwayMin`; present = a timetable; empty = a timetable with nothing left on it.
+
+- `changes.ts`: `PlanChange` and `applyPlanChanges`. All or nothing, pure, and every
+  sentence in `done` and every refusal is written to be read out to a person. A refusal
+  says what would work instead. Add a change here, then to the app's tool schema.
+- `retime.ts`: moves a trip onto a new stop sequence. Published running times stay
+  wherever the stops did; only the difference the change makes is estimated.
+- `trips.ts`: `tripReader` is the only way to get a trip's clock times. `stopTimes` names
+  its stops, so a pattern edited in the UI falls back to the route's running time.
+- `connections.ts`: every useful change between two timetabled lines. Skips lines that
+  share most of their stops, since that's the same corridor or the way back.
+- `vehicles.ts`: the fewest vehicles, as a minimum path cover. A floor, not a fleet.
+- `compare.ts`: only what differs. Say what isn't known in `unknown`; **never imply rider
+  numbers**, because there are none.
+- `/gtfs` `timetableFromGtfs` builds a plan from a feed, with both directions as patterns.
+
+A plan is a proposal. Nothing here writes to a real service.
+
 ## Real routes: the `RouteSource` seam
 
 `RouteSource` (`search(query)`, `resolve(id)`) in `lib/presets/routeSource.ts`:
