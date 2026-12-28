@@ -121,8 +121,6 @@ export function composeSheet(data: TransitMapData, options: SheetOptions, ask: T
 
   const small = 56 * k;
   const footerY = heightPx - margin;
-  const print: SheetText = { text: SMALL_PRINT, x: margin, y: footerY, size: small, weight: REGULAR };
-  texts.push(print);
   texts.push({ text: options.footer, x: widthPx - margin, y: footerY, size: small, weight: BOLD, align: "end" });
 
   const air = 150 * k;
@@ -169,7 +167,6 @@ export function composeSheet(data: TransitMapData, options: SheetOptions, ask: T
   const window: Box = { minX: 0, minY: title ? y : 0, maxX: widthPx, maxY: lowest };
   const empty: Diagram = { lines: [], stops: [], lineWidth: 0, dotRadius: 0, fontSize: 0, hop: 0, extent: window, clashes: 0, astray: 0, water: null };
   const diagram = drawn?.diagram ?? empty;
-  if (diagram.stops.some(({ hub }) => hub)) print.text = SMALL_PRINT_WITH_HUBS;
   const taken = texts.map((text) => boxOf(text, measure));
   const water = drawn?.water ? placeWater(diagram, drawn.water, whole, taken, measure) : null;
   const wet = Boolean(water && (water.rivers.length > 0 || water.areas.length > 0));
@@ -179,9 +176,6 @@ export function composeSheet(data: TransitMapData, options: SheetOptions, ask: T
 
 const noteFor = (data: TransitMapData, route: TransitMapData["routes"][number]) =>
   [describeEnds(data, route), howOften(route)].filter(Boolean).join(". ");
-
-const SMALL_PRINT = "Each dot is a stop. Not to scale.";
-const SMALL_PRINT_WITH_HUBS = "Each dot is a stop, and a long dot is where lines meet. Not to scale.";
 
 const boxOf = ({ text, x, y, size, weight, align, spacing = 0 }: SheetText, measure: TextMeasurer): Box => {
   const width = measure(text, { fontSizePx: size, fontWeight: weight, letterSpacingPx: spacing });
@@ -248,7 +242,7 @@ function findRoom(diagram: Diagram, blocks: KeyBlock[], area: Box, clear: number
     for (const x of [area.minX, area.maxX - block.width]) {
       for (let y = area.maxY - block.height; y >= area.minY; y -= clear / 2) {
         if (!isClear({ minX: x, maxX: x + block.width, minY: y, maxY: y + block.height })) continue;
-        // Low down first, then the left, where the title and small print hang from too.
+        // Low down first, then the left, where the title hangs from too.
         const score = (area.maxY - block.height - y) / (area.maxY - area.minY) + (x > area.minX ? 0.08 : 0);
         if (!best || score < best.score) best = { block, x, y, score };
         break;

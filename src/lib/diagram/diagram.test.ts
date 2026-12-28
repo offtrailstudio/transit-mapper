@@ -334,10 +334,13 @@ describe("the river", () => {
 });
 
 describe("a schematic sheet", () => {
-  it("explains long dots only where there are some", () => {
-    const words = (data: TransitMapData) => sheetOf(data).texts.map(({ text }) => text).join("|");
-    expect(words(busHub())).toContain("a long dot is where lines meet");
-    expect(words(kingstonVan())).not.toContain("long dot");
+  it("has no caption: the title, the routes and the address are all it says", () => {
+    const words = sheetOf(kingstonVan()).texts.map(({ text }) => text);
+    expect(words[0]).toBe("Tivoli to Kingston van");
+    expect(words.at(-1)).toMatch(/transitleague\.com$/);
+    for (const map of [kingstonVan(), busHub()]) {
+      expect(buildExportSvg(computeExportLayout(map, "18x24", "schematic"))).not.toMatch(/each dot|long dot|not to scale/i);
+    }
   });
 
   it("keeps dots big enough to see on a map of a hundred stops", () => {

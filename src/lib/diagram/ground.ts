@@ -12,7 +12,7 @@ export type Ground = {
   water: string;
   /** Names, title and dots. Has to read on land and water alike, so those stay close in lightness. */
   ink: string;
-  /** Quieter: a river's own name, the small print. */
+  /** Quieter: a river's own name. */
   quiet: string;
 };
 
