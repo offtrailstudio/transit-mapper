@@ -6,6 +6,7 @@ import type { DepartureDay, Route, Stop, StopPattern, TransitMapData, Trip, Trip
 import type { GtfsRow, GtfsTables } from "./parse";
 import { gtfsSeconds } from "./publishedLegs";
 import { routeTypeFromGtfs } from "./routeType";
+import { servicesOn } from "./serviceDates";
 import { normalizeColor, toNumber } from "./transform";
 
 export type TimetableOptions = {
@@ -17,25 +18,6 @@ export type TimetableOptions = {
   /** Goes before every id, so two feeds can share a plan. */
   idPrefix?: string;
 };
-
-const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-
-/** The services running on a date: the weekly calendar, then that date's own exceptions. */
-export function servicesOn(tables: GtfsTables, date: string): Set<string> {
-  const weekday =
-    WEEKDAYS[new Date(Date.UTC(+date.slice(0, 4), +date.slice(4, 6) - 1, +date.slice(6, 8))).getUTCDay()];
-  const running = new Set(
-    (tables.calendar ?? [])
-      .filter((row) => row[weekday] === "1" && row.start_date <= date && date <= row.end_date)
-      .map((row) => row.service_id)
-  );
-  for (const row of tables.calendarDates ?? []) {
-    if (row.date !== date) continue;
-    if (row.exception_type === "1") running.add(row.service_id);
-    else running.delete(row.service_id);
-  }
-  return running;
-}
 
 /**
  * A feed's real departures as a plan that can be changed: every trip on the

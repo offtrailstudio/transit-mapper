@@ -46,7 +46,7 @@ function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-function parseCsv(text: string): GtfsRow[] {
+export function parseCsv(text: string): GtfsRow[] {
   return parse(stripBom(text), {
     columns: true,
     skip_empty_lines: true,
@@ -55,6 +55,9 @@ function parseCsv(text: string): GtfsRow[] {
     bom: true,
   }) as GtfsRow[];
 }
+
+/** A zip entry's file name, however it's nested or cased: "Feed/STOPS.TXT" is "stops.txt". */
+export const basename = (path: string) => path.split("/").pop()!.toLowerCase();
 
 /**
  * Unzip a GTFS archive (as bytes) and parse the tables the transform needs.
@@ -65,13 +68,7 @@ function parseCsv(text: string): GtfsRow[] {
  */
 export function parseGtfsZip(zip: Uint8Array, options: { calendar?: boolean } = {}): GtfsTables {
   const entries = unzipSync(zip);
-  const byBasename = new Map<string, Uint8Array>();
-  for (const [path, bytes] of Object.entries(entries)) {
-    const base = path.split("/").pop()?.toLowerCase();
-    if (base) {
-      byBasename.set(base, bytes);
-    }
-  }
+  const byBasename = new Map(Object.entries(entries).map(([path, bytes]) => [basename(path), bytes]));
 
   const read = (file: string): GtfsRow[] => {
     const bytes = byBasename.get(file.toLowerCase());
