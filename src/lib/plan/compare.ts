@@ -20,6 +20,8 @@ export type LineDaySummary = {
   departures: number;
   firstSec: number;
   lastSec: number;
+  /** From its first departure to its last arrival, in minutes. A longer one can mean a longer day for a driver. */
+  spanMin: number;
   /** The longest anyone waits between two departures in the same direction, in minutes. Null with only one. */
   longestGapMin: number | null;
   /** Hours its vehicles spend carrying people: the least a driver could be paid for. */
@@ -175,12 +177,15 @@ const tripSeconds = (calls: { arrivalSec: number; departureSec: number }[]) =>
 function summarize(side: Side, route: Route, day: DepartureDay): LineDaySummary | null {
   const trips = tripsOn(route, day);
   if (trips.length === 0) return null;
-  const seconds = trips.map((trip) => side.read(route, trip)).filter((calls) => calls.length > 1).map(tripSeconds);
+  const runs = trips.map((trip) => side.read(route, trip)).filter((calls) => calls.length > 1);
+  const seconds = runs.map(tripSeconds);
+  const ends = Math.max(trips[0].departureSec, ...runs.map((calls) => calls[calls.length - 1].arrivalSec));
   const gaps = gapsOn(route, day);
   return {
     departures: trips.length,
     firstSec: trips[0].departureSec,
     lastSec: trips[trips.length - 1].departureSec,
+    spanMin: Math.round((ends - trips[0].departureSec) / 60),
     longestGapMin: gaps.length ? Math.round(Math.max(...gaps) / 60) : null,
     serviceHours: Number((seconds.reduce((sum, s) => sum + s, 0) / 3600).toFixed(1)),
   };
@@ -333,7 +338,7 @@ function unknowns(lines: LineChange[], unlisted: LineChange[]): string[] {
   return [
     "How many people ride any of these trips. There are no rider counts in a plan, so a change that looks small here could matter most.",
     "Whether vehicles run to time. Connections are counted from the timetable.",
-    "What drivers are paid. Service hours leave out breaks, set-up and running empty, so the real figure is higher.",
+    "Whether it fits drivers' shifts, or what they're paid. Service hours leave out breaks, set-up and running empty, so the real figure is higher.",
     ...(unlisted.length
       ? [
           `What happens to connections, stops and vehicles on ${unlisted.map((line) => line.name).join(" and ")}. That needs its departures listed both before and after.`,

@@ -331,7 +331,7 @@ function addStop(plan: TransitMapData, change: Extract<PlanChange, { change: "ad
     return at === -1 ? null : [...ids.slice(0, at + 1), id, ...ids.slice(at + 1)];
   });
   if (edited.size === 0) refuse(`${line.name} already stops at ${nameOf(placed.plan, id)}, within 100 m of there.`);
-  const where = neighbor === undefined ? `beyond ${anchor.name}` : `between ${anchor.name} and ${nameOf(plan, neighbor)}`;
+  const where = neighbor === undefined ? `beyond ${anchor.name}` : `between ${(step === 1 ? [anchor.id, neighbor] : [neighbor, anchor.id]).map((stop) => nameOf(plan, stop)).join(" and ")}`;
   return {
     plan: replaceRoute(placed.plan, route),
     said: `${line.name} now stops at ${nameOf(placed.plan, id)}, ${where}${reach(line, edited)}.${longer(delays)}`,

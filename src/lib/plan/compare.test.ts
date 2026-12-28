@@ -62,7 +62,7 @@ describe("comparePlans", () => {
     expect(lines[0]).toMatchObject({
       name: "Out",
       kind: "changed",
-      days: [{ day: "weekday", before: { longestGapMin: 68 }, after: { longestGapMin: 60, serviceHours: 0.7 } }],
+      days: [{ day: "weekday", before: { longestGapMin: 68, spanMin: 88 }, after: { longestGapMin: 60, spanMin: 80, serviceHours: 0.7 } }],
     });
   });
 
