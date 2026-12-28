@@ -62,6 +62,24 @@ export function difference(a: string, b: string): number {
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 }
 
+/** How far apart in lightness, from 1 to 21. */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/**
+ * Lines cross water but run on land, so land is the one to stand out from. Two dark
+ * colours merge sooner than two light ones as far apart.
+ */
+const CLEAR = { contrast: 3, onDark: 0.23, onLight: 0.155, water: 0.1 };
+
+/** Whether a line can be told from the ground by its own colour, in lightness or in hue. */
+export function showsUp(color: string, { land, water }: Ground): boolean {
+  const clear = (behind: string, enough: number) => contrast(color, behind) >= CLEAR.contrast || difference(color, behind) >= enough;
+  return clear(land, luminance(land) < 0.2 ? CLEAR.onDark : CLEAR.onLight) && clear(water, CLEAR.water);
+}
+
 /** How well a set of line colours shows up on a ground: as well as its worst line does. */
 export function legibility(ground: Ground, colors: string[], hasWater: boolean): number {
   return Math.min(

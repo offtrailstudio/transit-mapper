@@ -6,9 +6,10 @@ import { segmentNearBox, type Box } from "./labels";
 import type { Point } from "./lattice";
 import { pointToSegment, segmentsCross } from "./lattice";
 import { buildNetwork } from "./network";
-import { difference, GROUNDS, groundFor, legibility } from "./ground";
+import { contrast, difference, GROUNDS, groundFor, legibility } from "./ground";
 import { flatten } from "./paths";
 import type { DiagramSheet } from "./sheet";
+import { dotColor, outlined } from "./svg";
 import { bayArea, busHub, hudson, kingstonVan, redHookVan } from "./testMaps";
 import type { WaterFeatures } from "./water";
 
@@ -223,6 +224,28 @@ describe("the colour a sheet is printed on", () => {
     }
   });
 
+  it("shows every route colour on every ground, by its own colour or an outline", () => {
+    const steps = ["00", "33", "66", "99", "cc", "ff"];
+    const colors = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+    for (const ground of GROUNDS) {
+      // The outline is the ink, which has to stand out from land and water both.
+      expect(contrast(ground.ink, ground.land)).toBeGreaterThan(4.5);
+      expect(contrast(ground.ink, ground.water)).toBeGreaterThan(4.5);
+      for (const color of ["#2F6B4F", ...colors]) {
+        const apart = Math.max(contrast(color, ground.land) / 3, difference(color, ground.land) / 0.15);
+        expect(apart >= 1 || outlined([color], ground), `${color} on ${ground.id}`).toBe(true);
+        expect(contrast(color, dotColor(color)), `the dots on ${color}`).toBeGreaterThan(3);
+      }
+    }
+  });
+
+  it("outlines a dark green van on the dark grounds only", () => {
+    expect(GROUNDS.filter((ground) => outlined(["#2F6B4F"], ground)).map(({ id }) => id)).toEqual(["sea", "night"]);
+    const strokes = (ground: "paper" | "night") =>
+      buildExportSvg(computeExportLayout(kingstonVan(), "18x24", "schematic", { ground })).match(/stroke-linejoin="round"/g)!.length;
+    expect(strokes("night")).toBe(strokes("paper") * 2);
+  });
+
   it("can be chosen, and runs to every edge", () => {
     const layout = computeExportLayout(kingstonVan(), "18x24", "schematic", { ground: "night" });
     const night = GROUNDS.find(({ id }) => id === "night")!;
@@ -311,6 +334,25 @@ describe("the river", () => {
 });
 
 describe("a schematic sheet", () => {
+  it("explains long dots only where there are some", () => {
+    const words = (data: TransitMapData) => sheetOf(data).texts.map(({ text }) => text).join("|");
+    expect(words(busHub())).toContain("a long dot is where lines meet");
+    expect(words(kingstonVan())).not.toContain("long dot");
+  });
+
+  it("keeps dots big enough to see on a map of a hundred stops", () => {
+    const stops = Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, name: `Stop ${i}`, lng: -74 + Math.floor(i / 25) * 0.4, lat: 41 + (i % 25) * 0.02 }));
+    const routes = [0, 1, 2, 3].map((r) => ({
+      id: `r${r}`,
+      name: `Line ${r}`,
+      routeColor: "#c1272d",
+      patterns: [{ id: `p${r}`, stopIds: stops.slice(r * 25, r * 25 + 25).map(({ id }) => id) }],
+    }));
+    const { diagram } = sheetOf({ version: 3, title: "Big", stops, routes });
+    // At least a sixteenth of an inch across, printed at 300 dots an inch.
+    expect(diagram.dotRadius * 2).toBeGreaterThan(300 / 16);
+  });
+
   it("draws no words from the map unescaped", () => {
     const data = kingstonVan();
     data.title = "Buses & <vans>";

@@ -41,7 +41,7 @@ export type Diagram = {
   water: DiagramWater | null;
   /** Names that touch a line or each other because there was no clear place left. */
   clashes: number;
-  /** Names set far from their own stop, or nearer another. */
+  /** How many names are set far from their own stop, nearer another (which counts for more), or very small. */
   astray: number;
 };
 
@@ -59,6 +59,8 @@ const CROSSED = 4;
 /** What a step down in type size costs, in names that sit badly. */
 const SHRINK = 1.6;
 const DOT_SHARE = 0.31;
+/** On a thin line a dot takes up more of it, up to a size that can be seen across a room. */
+const SMALL_DOT = { share: 0.48, radius: 14 };
 
 export type DiagramSpace = {
   width: number;
@@ -192,7 +194,7 @@ function draw(
   const { network, layout, slots } = ready;
   const step = hop / HOP;
   const lines = drawLines(network, layout, slots, { step, band: lineWidth / 0.94, width: lineWidth });
-  const dotRadius = lineWidth * DOT_SHARE;
+  const dotRadius = Math.max(lineWidth * DOT_SHARE, Math.min(lineWidth * SMALL_DOT.share, SMALL_DOT.radius));
   const overrides = data.labelOverrides ?? {};
 
   const dots: Point[][] = network.nodes.map(() => []);

@@ -1,5 +1,5 @@
 import type { Diagram } from "./compose";
-import { luminance, type Ground } from "./ground";
+import { contrast, showsUp, type Ground } from "./ground";
 import { ROW_HEIGHT, LABEL_WEIGHT } from "./labels";
 import type { Point } from "./lattice";
 import { pathData } from "./paths";
@@ -19,15 +19,25 @@ export function escapeXml(value: string): string {
 
 const f = (n: number) => String(Number(n.toFixed(1)));
 
-/** Dark dots, except on a line too dark to show them. */
-export const dotColor = (line: string) => (luminance(line) < 0.09 ? PALE_DOT : DARK_DOT);
+/** Dark dots, except on a line too dark to show them well. */
+export const dotColor = (line: string) => (contrast(line, DARK_DOT) < 3.5 ? PALE_DOT : DARK_DOT);
+
+/** How far a line's outline shows, as a share of its width. */
+const EDGE = 0.11;
+
+/**
+ * A route keeps its own colour on every ground. Where that would sink into the ground,
+ * the lines get a thin outline in the ink: all of them, so the map stays one drawing.
+ */
+export const outlined = (colors: string[], ground: Ground) => colors.some((color) => !showsUp(color, ground));
 
 export type DiagramSvgOptions = { fontFamily: string };
 
-export function diagramLines({ lines, lineWidth }: Diagram): string {
-  return lines
-    .map(({ corners, color }) => `<path d="${pathData(corners)}" fill="none" stroke="${escapeXml(color)}" stroke-width="${f(lineWidth)}" stroke-linecap="round" stroke-linejoin="round"/>`)
-    .join("\n");
+export function diagramLines({ lines, lineWidth }: Diagram, ground: Ground): string {
+  const stroke = (corners: Diagram["lines"][number]["corners"], color: string, width: number) =>
+    `<path d="${pathData(corners)}" fill="none" stroke="${escapeXml(color)}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const edges = outlined(lines.map(({ color }) => color), ground) ? lines.map(({ corners }) => stroke(corners, ground.ink, lineWidth * (1 + EDGE * 2))) : [];
+  return [...edges, ...lines.map(({ corners, color }) => stroke(corners, color, lineWidth))].join("\n");
 }
 
 export function diagramDots({ lines, stops, dotRadius }: Diagram, ground: Ground): string {
@@ -102,13 +112,15 @@ export function sheetWater(water: PlacedWater, ground: Ground, { fontFamily }: D
 /** The whole sheet as one self-contained SVG. */
 export function sheetSvg(sheet: DiagramSheet, options: DiagramSvgOptions): string {
   const { widthPx, heightPx, ground, diagram, water, texts, key } = sheet;
+  const edged = outlined(key.map(({ color }) => color), ground);
   const parts = [
     `<rect width="${widthPx}" height="${heightPx}" fill="${ground.land}"/>`,
     water ? sheetWater(water, ground, options) : "",
-    diagramLines(diagram),
+    diagramLines(diagram, ground),
     diagramDots(diagram, ground),
     diagramLabels(diagram, ground, options),
     ...key.flatMap(({ color, x, y, length, lineWidth }) => [
+      ...(edged ? [`<path d="M${f(x + lineWidth / 2)} ${f(y)}H${f(x + length - lineWidth / 2)}" stroke="${ground.ink}" stroke-width="${f(lineWidth * (1 + EDGE * 2))}" stroke-linecap="round"/>`] : []),
       `<path d="M${f(x + lineWidth / 2)} ${f(y)}H${f(x + length - lineWidth / 2)}" stroke="${escapeXml(color)}" stroke-width="${f(lineWidth)}" stroke-linecap="round"/>`,
       ...[lineWidth / 2, length - lineWidth / 2].map((along) => `<circle cx="${f(x + along)}" cy="${f(y)}" r="${f(lineWidth * 0.31)}" fill="${dotColor(color)}"/>`),
     ]),
@@ -138,7 +150,7 @@ function cropped(sheet: DiagramSheet, options: DiagramSvgOptions, square: boolea
   const parts = [
     `<rect x="${f(x)}" y="${f(y)}" width="${f(width)}" height="${f(height)}" fill="${ground.land}"/>`,
     water ? sheetWater(withNames ? water : { ...water, names: [] }, ground, options) : "",
-    diagramLines(diagram),
+    diagramLines(diagram, ground),
     diagramDots(diagram, ground),
     withNames ? diagramLabels(diagram, ground, options) : "",
   ];

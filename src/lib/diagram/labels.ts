@@ -56,7 +56,7 @@ export function breakName(name: string, rows: number, width: (text: string) => n
 }
 
 type Side = "right" | "left" | "above" | "below";
-type Candidate = PlacedLabel & { side: Side; cost: number; blocked: number; astray: boolean };
+type Candidate = PlacedLabel & { side: Side; cost: number; blocked: number; astray: number };
 
 /** One big dot for a stop where many lines meet, long enough to reach across the widest corridor. */
 export type Hub = { from: Point; to: Point; radius: number };
@@ -119,6 +119,8 @@ const LEVEL_SIDE_COST: Record<Side, number> = { right: 1.6, left: 1.7, above: 0,
 const BLOCKED = 30;
 const OVERLAP = 25;
 const STRAY = 5;
+/** A name that seems to belong to the wrong stop is worse than one that's only far from its own. */
+const NEARER_ANOTHER = 2.5;
 const CHANGE_SIDE = 0.9;
 /** How much smaller a name may be set, as a last resort, and what that costs. */
 const TIGHT_SIZES: readonly [size: number, cost: number][] = [
@@ -130,7 +132,10 @@ const TIGHT_SIZES: readonly [size: number, cost: number][] = [
 /** Different starts to improve from. The best result is kept. */
 const ATTEMPTS = 7;
 
-/** `astray` counts names that ended up far from their stop, or nearer someone else's. */
+/**
+ * `astray` adds up names that ended up far from their stop, much smaller than the rest,
+ * or, worst, nearer someone else's stop.
+ */
 export type LabelResult = { labels: PlacedLabel[]; clashes: number; astray: number };
 
 export function placeLabels(scene: LabelScene, measure: TextMeasurer): LabelResult {
@@ -215,7 +220,7 @@ function arrange(scene: LabelScene, measure: TextMeasurer, tight: ReadonlySet<nu
           (Math.round((Math.atan2((box.minX + box.maxX) / 2 - middle[0], middle[1] - (box.minY + box.maxY) / 2) * 4) / Math.PI) * 45 + 360) % 360;
         const align: TextAlign = across ? (side === "right" ? "start" : "end") : slide === 0 ? "middle" : slide > 0 ? "start" : "end";
         const own = Math.min(...stop.dots.map((dot) => gapTo(dot, box))) - (stop.hub?.radius ?? 0);
-        const astray = isStray(box) || own > fontSize * 1.3 + lineWidth * 1.5;
+        const astray = isStray(box) ? NEARER_ANOTHER : own > fontSize * 1.3 + lineWidth * 1.5 ? 1 : 0;
         const sideCost = stop.level ? LEVEL_SIDE_COST[side] : SIDE_COST[side];
         found.push({
           node,
@@ -229,7 +234,7 @@ function arrange(scene: LabelScene, measure: TextMeasurer, tight: ReadonlySet<nu
           side,
           blocked,
           astray,
-          cost: sideCost + Math.abs(slide) * (across ? 0.4 : 3) + (rowCount - 1) * 0.5 + sizeCost + ((distance - from) / fontSize) * 0.9 + (astray ? STRAY : 0) + blocked * BLOCKED,
+          cost: sideCost + Math.abs(slide) * (across ? 0.4 : 3) + (rowCount - 1) * 0.5 + sizeCost + ((distance - from) / fontSize) * 0.9 + astray * STRAY + blocked * BLOCKED,
         });
       };
       // Between two lines leaving a hub, the way out is a slant: well up or down as well as across.
@@ -420,5 +425,5 @@ function arrange(scene: LabelScene, measure: TextMeasurer, tight: ReadonlySet<nu
     const clear = options[i].filter((c) => !c.blocked);
     for (const j of rivals[i]) if (clear.some((c) => touches(c.box, options[j][best[j]].box, ...spacing))) inTheWay.add(j);
   }
-  return { labels, clashing, inTheWay, astray: labelled.filter((i) => options[i][best[i]].astray).length };
+  return { labels, clashing, inTheWay, astray: labelled.reduce((sum, i) => sum + options[i][best[i]].astray + (options[i][best[i]].size < fontSize * 0.7 ? 1 : 0), 0) };
 }

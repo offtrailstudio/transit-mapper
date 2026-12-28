@@ -116,7 +116,9 @@ host app (transit-league), not here.
 7. `compose.ts` finds the largest type with no clashes, and gives a stop where lines meet
    from different sides one long dot (`hubAt`) in place of a tangle of small ones.
 8. `ground.ts`: the colour the sheet is printed on. Five of them, each one flat colour with
-   its own water and ink. `groundFor` picks the one the routes show up on best.
+   its own water and ink. `groundFor` picks the one the routes show up on best. A route's
+   own colour is never changed: if one would sink into the ground, every line gets a thin
+   outline in the ink (`outlined`).
 9. `sheet.ts` adds the title and the key, tucked into a clear corner if there is one;
    `svg.ts` draws. Colour runs to every edge: no frame, no rules, no boxes.
 
