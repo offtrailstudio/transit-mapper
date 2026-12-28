@@ -60,18 +60,3 @@ export function octilinearPath(
 
   return [a, unproject(bend[0], bend[1]), b];
 }
-
-/**
- * The same octilinear routing as {@link octilinearPath}, but operating
- * directly in an already-planar (Cartesian) coordinate space — no Mercator
- * projection round-trip. The schematic layout has already placed nodes on a
- * flat plane, so projecting them as if they were lng/lat would distort the
- * 45-degree bends this is meant to produce.
- */
-export function octilinearPathPlane(
-  a: [number, number],
-  b: [number, number]
-): [number, number][] {
-  const bend = octilinearBendPoint(a, b);
-  return bend ? [a, bend, b] : [a, b];
-}

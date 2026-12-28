@@ -1,40 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { octilinearPath, octilinearPathPlane } from "./octilinear";
-
-describe("octilinearPathPlane", () => {
-  it("returns a straight line when already octilinear", () => {
-    expect(octilinearPathPlane([0, 0], [10, 0])).toEqual([
-      [0, 0],
-      [10, 0],
-    ]);
-    expect(octilinearPathPlane([0, 0], [5, 5])).toEqual([
-      [0, 0],
-      [5, 5],
-    ]);
-  });
-
-  it("bends diagonal-then-axis through one point, without Mercator distortion", () => {
-    // A shallow rightward-up run: 45° diagonal first, then horizontal. Because
-    // it works directly in plane space, the bend is exact (unlike octilinearPath,
-    // which projects lng/lat and lands on non-round coordinates).
-    expect(octilinearPathPlane([0, 0], [10, 4])).toEqual([
-      [0, 0],
-      [4, 4],
-      [10, 4],
-    ]);
-  });
-
-  it("every leg moves at a multiple of 45 degrees", () => {
-    const path = octilinearPathPlane([0, 0], [3, 8]);
-    for (let i = 1; i < path.length; i++) {
-      const dx = path[i][0] - path[i - 1][0];
-      const dy = path[i][1] - path[i - 1][1];
-      const adx = Math.abs(dx);
-      const ady = Math.abs(dy);
-      expect(adx === 0 || ady === 0 || adx === ady).toBe(true);
-    }
-  });
-});
+import { octilinearPath } from "./octilinear";
 
 describe("octilinearPath", () => {
   it("stays a straight 2-point line when already horizontal", () => {

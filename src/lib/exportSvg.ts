@@ -3,6 +3,7 @@ import {
   EXPORT_MARGIN_PX,
   ExportLayout,
   ExportStation,
+  FOOTER_TEXT,
   LEGEND_FONT_SIZE_PX,
   LEGEND_HEADING_FONT_SIZE_PX,
   LEGEND_SWATCH_GAP_PX,
@@ -10,6 +11,7 @@ import {
   STATION_RADIUS_PX,
   STATION_STROKE_WIDTH_PX,
 } from "./exportGeometry";
+import { cardSvg, previewSvg, sheetSvg } from "./diagram/svg";
 import { defaultTextMeasurer, EXPORT_FONT_STACK as FONT_STACK } from "./textMeasure";
 
 const BACKGROUND = "#ffffff";
@@ -25,7 +27,6 @@ const LABEL_HALO_WIDTH_PX = 22;
 const LABEL_FILL = "#1a1a1a";
 const TITLE_FONT_SIZE_PX = 260;
 const TITLE_FILL = "#1a1a1a";
-const FOOTER_TEXT = "www.transitleague.com";
 const FOOTER_FONT_SIZE_PX = 60;
 const FOOTER_FILL = "#737373";
 
@@ -140,6 +141,7 @@ function stationElements({ stations, labelFontSizePx }: ExportLayout, withLabels
  * raster behind the artwork — only meaningful for a geographic layout.
  */
 export function buildExportSvg(layout: ExportLayout, options?: { basemapHref?: string }): string {
+  if (layout.sheet) return sheetSvg(layout.sheet, { fontFamily: FONT_STACK });
   const { widthPx, heightPx } = layout;
   const basemap = options?.basemapHref ? `\n${basemapElement(layout, options.basemapHref)}` : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthPx}" height="${heightPx}" viewBox="0 0 ${widthPx} ${heightPx}">
@@ -203,6 +205,7 @@ export function previewViewBox(layout: ExportLayout): string {
  * so the geometry can't drift from what prints.
  */
 export function buildPreviewSvg(layout: ExportLayout): string {
+  if (layout.sheet) return previewSvg(layout.sheet, { fontFamily: FONT_STACK });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="${previewViewBox(layout)}" preserveAspectRatio="xMidYMid meet">
 ${backgroundElement(layout)}
 ${lineElements(layout)}
@@ -236,6 +239,7 @@ function labelCorners(station: ExportStation, fontSizePx: number): [number, numb
  * small.
  */
 export function buildCardSvg(layout: ExportLayout): string {
+  if (layout.sheet) return cardSvg(layout.sheet, { fontFamily: FONT_STACK });
   const points = [
     ...layout.lines.flatMap((line) => line.points),
     ...layout.stations.flatMap((station): [number, number][] => [

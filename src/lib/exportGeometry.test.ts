@@ -250,19 +250,6 @@ describe("computeExportLayout", () => {
     expect(spread(schematic)).toBeLessThan(2);
   });
 
-  it("angles schematic labels 45° off a horizontal line, leaving geographic horizontal", () => {
-    // Same latitude → a horizontal line, which schematic keeps horizontal, so
-    // its labels must sit on a ±45° diagonal (45° off the track).
-    const data = emptyData({
-      stops: [point("a", -74, 40), point("b", -73.5, 40)],
-      routes: [{ id: "l", name: "L", routeColor: "#f00", patterns: [{ id: "l-p", stopIds: ["a", "b"] }] }],
-    });
-    const geographic = computeExportLayout(data, "18x24", "geographic");
-    const schematic = computeExportLayout(data, "18x24", "schematic");
-    expect(geographic.stations.every((s) => s.rotate === undefined)).toBe(true);
-    expect(schematic.stations.every((s) => Math.abs(s.rotate ?? 0) === 45)).toBe(true);
-  });
-
   it("keeps long station-name labels from running off the right edge", () => {
     const longName = "Very Long Station Name Indeed";
     const data = emptyData({
@@ -538,31 +525,21 @@ function metro(): TransitMapData {
 describe("label placement quality on a realistic network", () => {
   // Absolute bounds rather than a comparison against the old placer, which is
   // gone. For reference, on this same network that placer left 4 labels sitting
-  // on another label and 9 sitting on a route in geographic mode.
-  //
-  // Geographic — the default, and the mode most posters print in — has to be
-  // spotless. Schematic is a ratchet rather than a target: it commits a whole
-  // run to one angle and side, so a few labels can only ever be repaired
-  // individually and some residue is expected. Lower these as it improves.
+  // on another label and 9 sitting on a route.
   //
   // These run under MEASURE, not real font metrics, so the numbers are a
-  // regression guard rather than a prediction of the printed sheet; measured in
-  // a browser against real Helvetica the same network gives 0/0 geographic and
-  // 1 pair / 3 on-line schematic.
-  // No label sits on another in either mode — radial text is far easier to pack
-  // than horizontal, since a name runs away from its stop instead of sideways
-  // across its neighbours. Some labels do cross a route: every one is radial and
-  // confined to a single ring, so a flat bearing runs *along* the line it belongs
-  // to, and a stop at a junction can have no clear bearing left. A second, wider
-  // ring cut that to 1, but put labels where no override could reproduce them —
-  // the per-stop controls are the answer instead. Raising COST_LINE_CROSS
-  // doesn't help and costs schematic more.
-  const LIMITS = {
-    geographic: { labelHits: 0, lineHits: 4 },
-    schematic: { labelHits: 0, lineHits: 5 },
-  } as const;
+  // regression guard rather than a prediction of the printed sheet.
+  // No label sits on another: radial text is far easier to pack than horizontal,
+  // since a name runs away from its stop instead of sideways across its
+  // neighbours. Some labels do cross a route: every one is radial and confined to
+  // a single ring, so a flat bearing runs *along* the line it belongs to, and a
+  // stop at a junction can have no clear bearing left. A second, wider ring cut
+  // that to 1, but put labels where no override could reproduce them; the per-stop
+  // controls are the answer instead. The schematic diagram has its own, stricter
+  // tests in `diagram/`.
+  const LIMITS = { geographic: { labelHits: 0, lineHits: 4 } } as const;
 
-  for (const mode of ["geographic", "schematic"] as const) {
+  for (const mode of ["geographic"] as const) {
     it(`keeps ${mode} labels off each other and off the routes`, () => {
       const layout = computeExportLayout(metro(), "18x24", mode, { measureText: MEASURE });
       const boxes = layout.stations.map(labelBoxOf);
