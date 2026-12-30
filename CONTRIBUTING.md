@@ -12,7 +12,7 @@ npm run build       # bunchee -> dist/ (ESM + types)
 ```
 
 This is a library of planning functions: no UI, app or server. The editor built on
-it lives at [transitleague.com](https://www.transitleague.com).
+it lives at [transitkeeper.com](https://www.transitkeeper.com/map).
 
 ## Conventions
 

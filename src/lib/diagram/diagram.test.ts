@@ -337,7 +337,7 @@ describe("a schematic sheet", () => {
   it("has no caption: the title, the routes and the address are all it says", () => {
     const words = sheetOf(kingstonVan()).texts.map(({ text }) => text);
     expect(words[0]).toBe("Tivoli to Kingston van");
-    expect(words.at(-1)).toMatch(/transitleague\.com$/);
+    expect(words.at(-1)).toMatch(/transitkeeper\.com$/);
     for (const map of [kingstonVan(), busHub()]) {
       expect(buildExportSvg(computeExportLayout(map, "18x24", "schematic"))).not.toMatch(/each dot|long dot|not to scale/i);
     }

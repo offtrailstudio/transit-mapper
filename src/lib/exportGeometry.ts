@@ -62,7 +62,7 @@ const LEGEND_HEADING_STYLE = {
 };
 
 /** Where the map came from, printed on every sheet. */
-export const FOOTER_TEXT = "www.transitleague.com";
+export const FOOTER_TEXT = "www.transitkeeper.com";
 const MARGIN_IN = 1;
 // Uniform padding between the sheet edge and any content (title, footer,
 // legend, and the nearest station label) on all four sides. Exported so

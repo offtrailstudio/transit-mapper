@@ -24,7 +24,7 @@ describe("buildExportSvg", () => {
 
   it("always renders the domain footer, even with no title set", () => {
     const svg = buildExportSvg(layout());
-    expect(svg).toContain("www.transitleague.com");
+    expect(svg).toContain("www.transitkeeper.com");
   });
 
   it("renders the title only when one is set", () => {
@@ -154,7 +154,7 @@ describe("buildExportSvg", () => {
     // Behind everything: the image comes right after the background rect and
     // before the footer text.
     const imageIdx = withBasemap.indexOf("<image");
-    const footerIdx = withBasemap.indexOf("www.transitleague.com");
+    const footerIdx = withBasemap.indexOf("www.transitkeeper.com");
     expect(imageIdx).toBeGreaterThan(-1);
     expect(imageIdx).toBeLessThan(footerIdx);
 
@@ -250,7 +250,7 @@ describe("buildPreviewSvg", () => {
     expect(svg).not.toContain("<text");
     expect(svg).not.toContain("Grand Central");
     expect(svg).not.toContain("My Transit Map");
-    expect(svg).not.toContain("www.transitleague.com");
+    expect(svg).not.toContain("www.transitkeeper.com");
   });
 
   it("does not reserve label width when framing the content", () => {
@@ -274,7 +274,7 @@ describe("buildCardSvg", () => {
           ],
         })
       );
-      expect(svg).not.toMatch(/Sheet title|transitleague/);
+      expect(svg).not.toMatch(/Sheet title|transitkeeper/);
       return /viewBox="([^"]+)"/.exec(svg)![1].split(" ").map(Number);
     };
     const [, , flatWidth, flatHeight] = at(0, "start");
