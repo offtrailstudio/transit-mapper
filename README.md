@@ -5,7 +5,7 @@ drive times, published timetables, vehicle positions and schematic drawings. It'
 plain TypeScript with no UI, so the same functions work in a browser, on a server,
 or behind an AI tool.
 
-[transitleague.com](https://www.transitleague.com) is built on it. Up to 0.6 this
+[transitkeeper.com](https://www.transitkeeper.com/map) is built on it. Up to 0.6 this
 package was that site's whole React editor; since 0.7 the editor lives in the site
 and the package is the planning underneath.
 
