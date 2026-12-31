@@ -64,6 +64,28 @@ export type StopPattern = {
   legs?: PublishedLeg[];
 };
 
+/** One stop of a {@link Trip}, in seconds after the trip sets off (GTFS `stop_times`). */
+export type TripStopTime = { stopId: string; arrivalSec: number; departureSec: number };
+
+/**
+ * One scheduled departure (GTFS `trip`), with `service_id` reduced to the kinds
+ * of day it runs on.
+ */
+export type Trip = {
+  id: string;
+  /** Which of the route's patterns it runs. */
+  patternId: string;
+  days: DepartureDay[];
+  /** When it leaves its first stop, in seconds after midnight. Past 86400 for a trip after midnight. */
+  departureSec: number;
+  /**
+   * Its own time at every stop of its pattern, in order. Absent = the route's own
+   * running time. It names the stops, so if the pattern has since been edited the
+   * two no longer match and the route's running time is used instead.
+   */
+  stopTimes?: TripStopTime[];
+};
+
 /**
  * A branded transit route — GTFS `route`. `routeType` maps to GTFS `route_type`,
  * `routeColor` to `route_color`, `headwayMin` to a `frequencies.txt` headway. The
@@ -84,6 +106,11 @@ export type Route = {
   hidden?: boolean;
   /** The route's stop sequences (GTFS route ⟶ trip patterns). Always ≥ 1 after `normalizeMapData`. */
   patterns: StopPattern[];
+  /**
+   * Its departures, when each one is known. Absent = no set times: it runs every
+   * `headwayMin`. Empty = it has a timetable with nothing left on it.
+   */
+  trips?: Trip[];
 };
 
 /**

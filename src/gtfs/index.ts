@@ -16,6 +16,7 @@ export {
 } from "./handler";
 export { fetchGtfsCatalog, type FetchGtfsCatalogOptions } from "./fetchCatalog";
 export { transformGtfs, type CatalogFragment, type TransformOptions } from "./transform";
+export { servicesOn, timetableFromGtfs, type TimetableOptions } from "./timetable";
 export { parseGtfsZip, type GtfsTables, type GtfsRow } from "./parse";
 export { routeTypeFromGtfs } from "./routeType";
 export { NETWORKS, type NetworkSpec } from "./networks";

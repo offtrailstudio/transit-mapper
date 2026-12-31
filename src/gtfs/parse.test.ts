@@ -41,6 +41,14 @@ describe("parseGtfsZip", () => {
     expect(tables.agency[0].agency_id).toBe("MTA");
   });
 
+  it("reads the service days only when asked, and only the files the feed has", () => {
+    const zip = gtfsZip({ ...MINIMAL, "calendar_dates.txt": "service_id,date,exception_type\nW,20261225,1\n" });
+    expect(parseGtfsZip(zip).calendarDates).toBeUndefined();
+    const tables = parseGtfsZip(zip, { calendar: true });
+    expect(tables.calendarDates).toEqual([{ service_id: "W", date: "20261225", exception_type: "1" }]);
+    expect(tables.calendar).toBeUndefined();
+  });
+
   it("throws a descriptive error when a required file is missing", () => {
     const { ["stops.txt"]: _omit, ...rest } = MINIMAL;
     expect(() => parseGtfsZip(gtfsZip(rest))).toThrow(/missing stops.txt/);

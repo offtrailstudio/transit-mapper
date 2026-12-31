@@ -20,11 +20,16 @@ export type GtfsTables = {
    * a big bus agency's shapes are by far the largest thing in its feed.
    */
   shapes?: GtfsRow[];
+  /** Which days each service runs. Read only when asked for, and a feed may have either or both. */
+  calendar?: GtfsRow[];
+  calendarDates?: GtfsRow[];
 };
 
 export type GtfsRow = Record<string, string>;
 
-const FILES: Record<Exclude<keyof GtfsTables, "shapes">, string> = {
+type OptionalTable = "shapes" | "calendar" | "calendarDates";
+
+const FILES: Record<Exclude<keyof GtfsTables, OptionalTable>, string> = {
   agency: "agency.txt",
   routes: "routes.txt",
   trips: "trips.txt",
@@ -33,6 +38,8 @@ const FILES: Record<Exclude<keyof GtfsTables, "shapes">, string> = {
 };
 
 const SHAPES_FILE = "shapes.txt";
+const CALENDAR_FILE = "calendar.txt";
+const CALENDAR_DATES_FILE = "calendar_dates.txt";
 
 /** GTFS allows an optional UTF-8 BOM on any file; strip it so the first header parses. */
 function stripBom(text: string): string {
@@ -53,9 +60,10 @@ function parseCsv(text: string): GtfsRow[] {
  * Unzip a GTFS archive (as bytes) and parse the tables the transform needs.
  * Filenames are matched case-insensitively and ignore any folder nesting some
  * publishers add. A missing required file throws; `stop_times.txt` and the rest
- * must be present for a feed to yield routes.
+ * must be present for a feed to yield routes. `calendar` adds the service days,
+ * which `timetableFromGtfs` needs and the route catalog doesn't.
  */
-export function parseGtfsZip(zip: Uint8Array): GtfsTables {
+export function parseGtfsZip(zip: Uint8Array, options: { calendar?: boolean } = {}): GtfsTables {
   const entries = unzipSync(zip);
   const byBasename = new Map<string, Uint8Array>();
   for (const [path, bytes] of Object.entries(entries)) {
@@ -85,5 +93,7 @@ export function parseGtfsZip(zip: Uint8Array): GtfsTables {
     stops: read(FILES.stops),
     stopTimes: read(FILES.stopTimes),
     ...(needsShapes ? { shapes: read(SHAPES_FILE) } : {}),
+    ...(options.calendar && byBasename.has(CALENDAR_FILE) ? { calendar: read(CALENDAR_FILE) } : {}),
+    ...(options.calendar && byBasename.has(CALENDAR_DATES_FILE) ? { calendarDates: read(CALENDAR_DATES_FILE) } : {}),
   };
 }

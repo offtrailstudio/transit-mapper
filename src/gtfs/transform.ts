@@ -35,12 +35,12 @@ export type TransformOptions = {
 
 const DEFAULT_MAX_PATTERNS = 6;
 
-function toNumber(value: string | undefined): number {
+export function toNumber(value: string | undefined): number {
   return value === undefined || value === "" ? Number.NaN : Number(value);
 }
 
 /** Normalize a GTFS `route_color` (6 hex chars, no `#`) into the catalog's `#rrggbb`. */
-function normalizeColor(raw: string | undefined): string | undefined {
+export function normalizeColor(raw: string | undefined): string | undefined {
   if (!raw) {
     return undefined;
   }

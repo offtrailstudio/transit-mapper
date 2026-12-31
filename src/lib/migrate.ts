@@ -3,7 +3,18 @@ import {
   defaultHeadwayForRouteType,
   defaultRouteTypes,
 } from "./lineKinds";
-import { Departure, LabelOverride, RouteType, RouteTypeSettings, Stop, StopPattern, TransitMapData } from "./types";
+import {
+  Departure,
+  DepartureDay,
+  LabelOverride,
+  RouteType,
+  RouteTypeSettings,
+  Stop,
+  StopPattern,
+  TransitMapData,
+  Trip,
+  TripStopTime,
+} from "./types";
 
 /**
  * The shapes older stored maps could have. Before the GTFS rename (#10) the
@@ -30,6 +41,7 @@ type LegacyRoute = {
   hidden?: boolean;
   patterns?: StopPattern[];
   stopIds?: string[];
+  trips?: Trip[];
 };
 
 /**
@@ -88,6 +100,7 @@ export function normalizeMapData(data: TransitMapData): TransitMapData {
       ...(typeof route.dwellSec === "number" && route.dwellSec >= 0 ? { dwellSec: route.dwellSec } : {}),
       ...(route.hidden ? { hidden: true } : {}),
       patterns,
+      ...(Array.isArray(route.trips) ? { trips: normalizeTrips(route.trips, patterns) } : {}),
     };
   });
 
@@ -108,6 +121,37 @@ export function normalizeMapData(data: TransitMapData): TransitMapData {
     ...(isDeparture(data.departure) ? { departure: data.departure } : {}),
     ...(labelOverrides ? { labelOverrides } : {}),
   };
+}
+
+const isDay = (raw: unknown): raw is DepartureDay =>
+  raw === "weekday" || raw === "saturday" || raw === "sunday";
+
+const isSeconds = (raw: unknown): raw is number => typeof raw === "number" && Number.isFinite(raw) && raw >= 0;
+
+/** Keeps the trips that can be read: a known pattern, a time, and at least one kind of day. */
+function normalizeTrips(raw: unknown[], patterns: StopPattern[]): Trip[] {
+  const patternIds = new Set(patterns.map((pattern) => pattern.id));
+  return raw.flatMap((value) => {
+    if (!value || typeof value !== "object") return [];
+    const { id, patternId, days, departureSec, stopTimes } = value as Partial<Trip>;
+    const kept = Array.isArray(days) ? days.filter(isDay) : [];
+    if (typeof id !== "string" || !patternIds.has(patternId ?? "") || !isSeconds(departureSec) || !kept.length) {
+      return [];
+    }
+    return {
+      id,
+      patternId: patternId!,
+      days: kept,
+      departureSec,
+      ...(Array.isArray(stopTimes) && stopTimes.every(isStopTime) ? { stopTimes } : {}),
+    };
+  });
+}
+
+function isStopTime(raw: unknown): raw is TripStopTime {
+  if (!raw || typeof raw !== "object") return false;
+  const { stopId, arrivalSec, departureSec } = raw as Partial<TripStopTime>;
+  return typeof stopId === "string" && isSeconds(arrivalSec) && isSeconds(departureSec) && departureSec >= arrivalSec;
 }
 
 function isDeparture(raw: unknown): raw is Departure {
